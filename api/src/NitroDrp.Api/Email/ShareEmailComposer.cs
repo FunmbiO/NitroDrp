@@ -81,12 +81,11 @@ public static class ShareEmailComposer
 
         var h = new StringBuilder();
         h.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-        h.Append("<meta name=\"color-scheme\" content=\"dark\"><meta name=\"supported-color-schemes\" content=\"dark\">");
-        h.Append($"<title>{E(subject)}</title>");
+                h.Append($"<title>{E(subject)}</title>");
         h.Append("<style>@media (max-width:640px){.px{padding-left:24px!important;padding-right:24px!important}.hl{font-size:32px!important;line-height:1.1!important}.stat{display:block!important;width:100%!important;padding-left:0!important;border-left:0!important;border-top:1px solid #2e2e2e!important}}</style>");
-        h.Append($"</head><body bgcolor=\"{Bg}\" style=\"margin:0;padding:0;background:{Bg};color:{Ink};-webkit-text-size-adjust:100%\">");
-        h.Append($"<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:{Bg}\">{E(preheader)}</div>");
-        h.Append($"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"{Bg}\"><tr><td align=\"center\" style=\"padding:32px 12px\">");
+        h.Append($"</head><body style=\"margin:0;padding:0;-webkit-text-size-adjust:100%\">");
+        h.Append($"<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px\">{E(preheader)}</div>");
+        h.Append($"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\" style=\"padding:32px 12px\">");
         h.Append($"<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"{Card}\" style=\"width:100%;max-width:600px;background:{Card};border:1px solid {Line}\">");
 
         // racing stripe

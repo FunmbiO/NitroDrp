@@ -176,3 +176,18 @@ public class PicturesEmailTests
         File.WriteAllText(Path.Combine(dir, "protected.html"), ShareEmailComposer.Compose(Ctx(false, sender: "Amina", protectedLink: true)).Html);
     }
 }
+
+public class EmailBackgroundTests
+{
+    [Fact]
+    public void Nothing_is_painted_behind_the_card()
+    {
+        var html = ShareEmailComposer.Compose(new("Amina", "Jaded Media", "https://drop.example.com/d/abc123", 3, 1000, DateTimeOffset.UtcNow.AddDays(1), false, ["a.zip"], null)).Html;
+        var body = html[html.IndexOf("<body", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("background", body[..body.IndexOf('>')]); // the page itself has no colour
+        Assert.DoesNotContain("color-scheme", html);
+        var outer = body[body.IndexOf("<table", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("bgcolor", outer[..outer.IndexOf('>')]); // nor does the table around the card
+        Assert.Contains("bgcolor=\"#151515\"", html); // the card keeps its own colour
+    }
+}
