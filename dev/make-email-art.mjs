@@ -37,12 +37,12 @@ const { hero, dots } = await page.evaluate(async () => {
   const t = tile.getContext('2d')
   t.fillStyle = '#0a0a0a'
   t.fillRect(0, 0, 44, 44)
-  t.fillStyle = 'rgba(245,245,245,0.09)'
+  t.fillStyle = 'rgba(245,245,245,0.055)'
   t.beginPath()
-  t.arc(1, 1, 2, 0, Math.PI * 2)
-  t.arc(43, 1, 2, 0, Math.PI * 2)
-  t.arc(1, 43, 2, 0, Math.PI * 2)
-  t.arc(43, 43, 2, 0, Math.PI * 2)
+  t.arc(1, 1, 1.5, 0, Math.PI * 2)
+  t.arc(43, 1, 1.5, 0, Math.PI * 2)
+  t.arc(1, 43, 1.5, 0, Math.PI * 2)
+  t.arc(43, 43, 1.5, 0, Math.PI * 2)
   t.fill()
   return { hero: big.toDataURL('image/png'), dots: tile.toDataURL('image/png') }
 })
