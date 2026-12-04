@@ -75,73 +75,120 @@ public static class ShareEmailComposer
 
         // html: every dynamic value is encoded
         string E(string s) => WebUtility.HtmlEncode(s);
-        var logo = Uri.TryCreate(c.Link, UriKind.Absolute, out var u) && u.Scheme is "https" or "http"
-            ? $"{u!.GetLeftPart(UriPartial.Authority)}/icons/icon-192.png" : null;
+        var origin = Uri.TryCreate(c.Link, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? u!.GetLeftPart(UriPartial.Authority) : null;
         var preheader = c.Photos ? $"{thanks} Your pictures are ready." : $"{files}, {size}. Expires {expiresShort}.";
+        var command = c.Photos ? "nitrodrp deliver --gallery" : "nitrodrp send --private";
+        var mark = $"background:{Lime};color:{Bg};padding:0 8px";
+        // The headline, with the key words highlighted like the app's own titles.
+        var headlineHtml = c.Photos ? $"Here are your <span style=\"{mark}\">pictures</span>." : $"{E(sender)} sent you <span style=\"{mark}\">{E(files)}</span>";
+
+        string Row(string key, string valueHtml) =>
+            $$"""<tr><td width="92" valign="top" style="padding:3px 0;font:13px/1.5 {{Mono}};color:{{Muted}}">{{key}}</td><td valign="top" style="padding:3px 0;font:13px/1.5 {{Mono}};color:{{Ink}};word-break:break-word">{{valueHtml}}</td></tr>""";
+        string Label(string text) => $$"""<div style="font:bold 11px {{Mono}};letter-spacing:1.5px;color:{{Muted}};text-transform:uppercase">{{text}}</div>""";
 
         var h = new StringBuilder();
-        h.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-        h.Append("<meta name=\"color-scheme\" content=\"dark\"><meta name=\"supported-color-schemes\" content=\"dark\">");
-        h.Append($"<title>{E(subject)}</title>");
-        h.Append("<style>@media (max-width:640px){.px{padding-left:24px!important;padding-right:24px!important}.hl{font-size:32px!important;line-height:1.1!important}.stat{display:block!important;width:100%!important;padding-left:0!important;border-left:0!important;border-top:1px solid #2e2e2e!important}}</style>");
-        h.Append($"</head><body bgcolor=\"{Bg}\" style=\"margin:0;padding:0;background:{Bg};color:{Ink};-webkit-text-size-adjust:100%\">");
-        h.Append($"<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:{Bg}\">{E(preheader)}</div>");
-        h.Append($"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"{Bg}\"><tr><td align=\"center\" style=\"padding:32px 12px\">");
-        h.Append($"<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"{Card}\" style=\"width:100%;max-width:600px;background:{Card};border:1px solid {Line}\">");
+        h.Append($$"""
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>{{E(subject)}}</title>
+<style>
+:root{color-scheme:dark;supported-color-schemes:dark}
+a{color:{{Lime}}}
+@media (max-width:640px){
+.outer{padding:16px 8px 28px!important}
+.px{padding-left:20px!important;padding-right:20px!important}
+.hl{font-size:32px!important;line-height:1.12!important}
+.sub{font-size:18px!important}
+.btn a{display:block!important;text-align:center!important;padding:19px 12px!important}
+.term{font-size:12px!important}
+.card{box-shadow:4px 4px 0 #3a3a3a!important}
+}
+</style></head>
+<body bgcolor="{{Bg}}" style="margin:0;padding:0;background:{{Bg}};color:{{Ink}};-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:{{Bg}}">{{E(preheader)}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{{Bg}}" background="{{(origin is null ? "" : E(origin + "/email/dots.png"))}}" style="background:{{Bg}}{{(origin is null ? "" : $" url({E(origin + "/email/dots.png")})")}};background-size:22px 22px"><tr><td class="outer" align="center" style="padding:36px 12px 44px">
+<table role="presentation" class="card" width="600" cellpadding="0" cellspacing="0" bgcolor="{{Card}}" style="width:100%;max-width:600px;background:{{Card}};border:2px solid {{Ink}};box-shadow:6px 6px 0 #3a3a3a">
+""");
 
-        // racing stripe
+        // terminal title bar
+        h.Append($$"""
+<tr><td style="padding:12px 18px;border-bottom:1px solid {{Line}};background:#0e0e0e;font:12px {{Mono}};color:{{Muted}}"><span style="color:{{Pink}}">&#9679;</span>&nbsp;<span style="color:{{Orange}}">&#9679;</span>&nbsp;<span style="color:{{Lime}}">&#9679;</span>&nbsp;&nbsp;&nbsp;{{E(brand.ToLowerInvariant())}} &mdash; {{E(command)}}</td></tr>
+""");
+
+        // hero picture and the racing stripe
+        if (origin is not null)
+            h.Append($$"""
+<tr><td style="font-size:0;line-height:0;background:#0a0a0a"><img src="{{E(origin + "/email/hero.png")}}" width="600" alt="Pixel art: a race car on a NOS boost at sunset" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
+""");
         h.Append("<tr><td style=\"font-size:0;line-height:0\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>");
         foreach (var (colour, width) in new[] { (Lime, 52), (Orange, 22), (Pink, 16), (Blue, 10) })
             h.Append($"<td width=\"{width}%\" height=\"6\" bgcolor=\"{colour}\" style=\"height:6px;font-size:0;line-height:0\">&nbsp;</td>");
         h.Append("</tr></table></td></tr>");
 
-        // wordmark
-        h.Append($"<tr><td class=\"px\" bgcolor=\"{Card}\" style=\"padding:28px 40px 0;background:{Card};background-image:linear-gradient(180deg,#1d2409 0%,{Card} 100%)\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr>");
-        if (logo is not null)
-            h.Append($"<td style=\"padding-right:12px\" valign=\"middle\"><img src=\"{E(logo)}\" width=\"40\" height=\"40\" alt=\"\" style=\"display:block;border:0;border-radius:6px\"></td>");
-        h.Append($"<td valign=\"middle\" style=\"font:bold 20px {Mono};letter-spacing:-0.5px;color:{Ink}\">NITRO<span style=\"background:{Lime};color:{Bg};padding:1px 6px;margin-left:3px\">DRP</span></td>");
-        h.Append("</tr></table>");
+        // wordmark and status
+        h.Append($$"""
+<tr><td class="px" style="padding:26px 36px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td valign="middle" style="font:bold 20px {{Mono}};letter-spacing:-0.5px;color:{{Ink}}">NITRO<span style="background:{{Lime}};color:{{Bg}};padding:1px 6px;margin-left:3px">DRP</span></td>
+<td align="right" valign="middle" style="font:bold 11px {{Mono}};letter-spacing:1.5px;color:{{Lime}};text-transform:uppercase"><span style="border:1px solid {{Lime}};padding:4px 9px">&#9679; ready</span></td>
+</tr></table></td></tr>
+""");
 
-        // headline
-        h.Append("<div style=\"padding:44px 0 4px\">");
-        h.Append($"<div style=\"font:bold 12px {Mono};letter-spacing:2px;color:{Lime};text-transform:uppercase\">{(c.Photos ? "Your gallery is ready" : "Files for you")}</div>");
-        h.Append($"<h1 class=\"hl\" style=\"margin:14px 0 0;font:bold {(c.Photos ? 44 : 34)}px/1.08 {Sans};letter-spacing:-1px;color:{Ink}\">{E(headline)}</h1>");
-        if (c.Photos)
-            h.Append($"<p style=\"margin:16px 0 0;font:20px/1.4 {Sans};color:{Lime}\">{E(thanks)}</p>");
-        if (fromLine is not null)
-            h.Append($"<p style=\"margin:8px 0 0;font:14px {Mono};color:{Muted}\">{E(fromLine)}</p>");
-        h.Append("</div></td></tr>");
+        // prompt and headline
+        h.Append($$"""
+<tr><td class="px" style="padding:34px 36px 0">
+<div style="font:14px {{Mono}};color:{{Muted}}"><span style="color:{{Lime}}">$</span> {{E(command)}}<span style="color:{{Lime}}">&nbsp;&#9608;</span></div>
+<h1 class="hl" style="margin:16px 0 0;font:bold {{(c.Photos ? 46 : 38)}}px/1.1 {{Sans}};letter-spacing:-1.5px;color:{{Ink}}">{{headlineHtml}}</h1>
+""");
+        if (c.Photos) h.Append($$"""<p class="sub" style="margin:18px 0 0;font:21px/1.4 {{Sans}};color:{{Lime}}">{{E(thanks)}}</p>""");
+        if (fromLine is not null) h.Append($$"""<p style="margin:10px 0 0;font:13px {{Mono}};color:{{Muted}}">// {{E(fromLine.ToLowerInvariant())}}</p>""");
+        h.Append("</td></tr>");
 
         if (message is not null)
-            h.Append($"<tr><td class=\"px\" style=\"padding:28px 40px 0\"><div style=\"padding:14px 18px;background:#1d1d1d;border-left:4px solid {Orange};font:16px/1.6 {Sans};color:{Ink}\">{E(message).Replace("\r\n", "\n").Replace("\n", "<br>")}</div></td></tr>");
+            h.Append($$"""
+<tr><td class="px" style="padding:28px 36px 0"><div style="font:12px {{Mono}};color:{{Muted}};margin-bottom:8px">// a note for you</div><div style="padding:14px 18px;background:#1d1d1d;border-left:4px solid {{Orange}};font:16px/1.6 {{Sans}};color:{{Ink}}">{{E(message).Replace("\r\n", "\n").Replace("\n", "<br>")}}</div></td></tr>
+""");
 
         // the button: orange with a hard pink edge, like the app's
-        h.Append($"<tr><td class=\"px\" style=\"padding:36px 40px 0\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr><td bgcolor=\"{Orange}\" style=\"background:{Orange};border-bottom:4px solid {Pink};border-right:4px solid {Pink};border-radius:4px\">");
-        h.Append($"<a href=\"{E(c.Link)}\" style=\"display:inline-block;padding:17px 34px;font:bold 17px {Mono};color:{Bg};text-decoration:none\">{E(button)} &rarr;</a>");
-        h.Append("</td></tr></table></td></tr>");
+        h.Append($$"""
+<tr><td class="px" style="padding:34px 36px 0"><table role="presentation" class="btn" width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="{{Orange}}" style="background:{{Orange}};border:2px solid {{Ink}};box-shadow:4px 4px 0 {{Pink}}"><a href="{{E(c.Link)}}" style="display:block;padding:20px 24px;text-align:center;font:bold 18px {{Mono}};color:{{Bg}};text-decoration:none">{{E(button)}} &rarr;</a></td></tr></table></td></tr>
+""");
 
-        // the facts
-        h.Append($"<tr><td class=\"px\" style=\"padding:36px 40px 0\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-top:1px solid {Line};border-bottom:1px solid {Line}\"><tr>");
-        var stats = new[] { (c.Photos ? "Pictures" : "Files", c.FileCount.ToString(CultureInfo.InvariantCulture)), ("Size", size), ("Link ends", expiresShort) };
-        for (var i = 0; i < stats.Length; i++)
-            h.Append($"<td class=\"stat\" width=\"33%\" valign=\"top\" style=\"padding:16px 0 16px {(i == 0 ? 0 : 16)}px;{(i == 0 ? "" : $"border-left:1px solid {Line};")}\"><div style=\"font:bold 11px {Mono};letter-spacing:1.5px;color:{Muted};text-transform:uppercase\">{E(stats[i].Item1)}</div><div style=\"margin-top:4px;font:bold 18px {Sans};color:{Ink}\">{E(stats[i].Item2)}</div></td>");
-        h.Append("</tr></table></td></tr>");
+        // the facts, as terminal output
+        var access = c.PasswordProtected ? $"<span style=\"color:{Pink}\">password required</span>" : "open link";
+        h.Append($$"""
+<tr><td class="px" style="padding:36px 36px 0"><table role="presentation" class="term" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0d0d0d" style="background:#0d0d0d;border:1px solid {{Line}}"><tr><td style="padding:16px 18px">
+<div style="font:13px {{Mono}};color:{{Muted}};margin-bottom:8px"><span style="color:{{Lime}}">$</span> nitrodrp inspect</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{Row(c.Photos ? "pictures" : "files", E(c.FileCount.ToString(CultureInfo.InvariantCulture)))}}
+{{Row("size", E(size))}}
+{{Row("expires", E(expires))}}
+{{Row("access", access)}}
+{{Row("status", $"<span style=\"color:{Lime}\">ready</span><span style=\"color:{Lime}\">&nbsp;&#9608;</span>")}}
+</table></td></tr></table></td></tr>
+""");
 
         if (c.PasswordProtected)
-            h.Append($"<tr><td class=\"px\" style=\"padding:24px 40px 0\"><div style=\"padding:14px 18px;border:1px solid {Pink};font:14px/1.6 {Sans};color:{Ink}\"><strong style=\"color:{Pink}\">Password protected.</strong> {E(sender)} will give you the password separately; it isn't in this email.</div></td></tr>");
+            h.Append($$"""
+<tr><td class="px" style="padding:20px 36px 0"><div style="padding:14px 18px;border:1px solid {{Pink}};font:14px/1.6 {{Sans}};color:{{Ink}}"><strong style="font:bold 12px {{Mono}};letter-spacing:1.5px;color:{{Pink}};text-transform:uppercase">&#9888; Password protected</strong><br>{{E(sender)}} will give you the password separately; it isn't in this email.</div></td></tr>
+""");
 
         if (names.Count > 0)
         {
-            h.Append($"<tr><td class=\"px\" style=\"padding:24px 40px 0\"><div style=\"font:bold 11px {Mono};letter-spacing:1.5px;color:{Muted};text-transform:uppercase\">Files</div><ul style=\"margin:8px 0 0;padding-left:18px;font:14px/1.7 {Sans};color:{Ink}\">");
-            foreach (var n in names) h.Append($"<li>{E(n)}</li>");
-            if (more > 0) h.Append($"<li style=\"color:{Muted}\">and {more} more</li>");
-            h.Append("</ul></td></tr>");
+            h.Append($$"""<tr><td class="px" style="padding:24px 36px 0"><div style="font:13px {{Mono}};color:{{Muted}}"><span style="color:{{Lime}}">$</span> ls files/</div><div style="margin-top:8px;font:13px/1.8 {{Mono}};color:{{Ink}}">""");
+            foreach (var n in names) h.Append($"{E(n)}<br>");
+            if (more > 0) h.Append($"<span style=\"color:{Muted}\">&hellip; and {more} more</span>");
+            h.Append("</div></td></tr>");
         }
 
         // the link as text, for clients that block buttons, and the small print
-        h.Append($"<tr><td class=\"px\" style=\"padding:28px 40px 0\"><div style=\"font:12px/1.6 {Mono};color:{Muted}\">The link expires on {E(expires)}.<br>Button not working? Copy this link:<br><a href=\"{E(c.Link)}\" style=\"color:{Lime};word-break:break-all\">{E(c.Link)}</a></div></td></tr>");
-        h.Append($"<tr><td class=\"px\" style=\"padding:32px 40px 36px\"><div style=\"padding-top:20px;border-top:1px solid {Line};font:12px/1.6 {Sans};color:#7d7d7d\">{E(footer)}</div></td></tr>");
-        h.Append("</table></td></tr></table></body></html>");
+        h.Append($$"""
+<tr><td class="px" style="padding:28px 36px 0"><div style="font:12px/1.7 {{Mono}};color:{{Muted}}">// button not working? copy this link:</div><div style="margin-top:6px;padding:10px 12px;background:#0d0d0d;border:1px solid {{Line}};font:12px/1.6 {{Mono}};word-break:break-all"><a href="{{E(c.Link)}}" style="color:{{Lime}};text-decoration:none">{{E(c.Link)}}</a></div><div style="margin-top:10px;font:12px {{Mono}};color:{{Muted}}">The link expires on {{E(expires)}}.</div></td></tr>
+<tr><td class="px" style="padding:30px 36px 34px"><div style="padding-top:18px;border-top:1px dashed {{Line}};font:12px/1.7 {{Mono}};color:#7d7d7d">// {{E(footer)}}</div></td></tr>
+""");
+        // closing stripe
+        h.Append("<tr><td style=\"font-size:0;line-height:0\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>");
+        foreach (var (colour, width) in new[] { (Blue, 10), (Pink, 16), (Orange, 22), (Lime, 52) })
+            h.Append($"<td width=\"{width}%\" height=\"6\" bgcolor=\"{colour}\" style=\"height:6px;font-size:0;line-height:0\">&nbsp;</td>");
+        h.Append("</tr></table></td></tr></table></td></tr></table></body></html>");
 
         return new ComposedEmail(subject, t.ToString(), h.ToString());
     }

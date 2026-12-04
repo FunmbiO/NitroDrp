@@ -109,9 +109,11 @@ public class PicturesEmailTests
     {
         var e = ShareEmailComposer.Compose(Ctx(photos: true));
         Assert.Equal("Your pictures from Jaded Media", e.Subject);
+        Assert.Contains("Here are your pictures.", e.Text);
+        Assert.Contains("Here are your <span", e.Html); // "pictures" is highlighted, like the app's titles
+        Assert.Contains(">pictures</span>.", e.Html);
         foreach (var body in new[] { e.Text, e.Html })
         {
-            Assert.Contains("Here are your pictures.", body);
             Assert.Contains("Thank you for booking Jaded Media.", body);
             Assert.Contains("https://drop.example.com/d/abc123", body);
         }
@@ -156,13 +158,47 @@ public class PicturesEmailTests
     }
 
     [Fact]
-    public void The_logo_comes_from_the_sites_own_address_and_nothing_loads_from_elsewhere()
+    public void Pictures_come_from_the_sites_own_address_and_nothing_loads_from_elsewhere()
     {
         var html = ShareEmailComposer.Compose(Ctx(photos: true)).Html;
-        Assert.Contains("src=\"https://drop.example.com/icons/icon-192.png\"", html);
+        Assert.Contains("src=\"https://drop.example.com/email/hero.png\"", html);
+        Assert.Contains("https://drop.example.com/email/dots.png", html);
         Assert.DoesNotContain("http://", html);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<img "));
         Assert.DoesNotContain("<script", html);
+        // every address the email would load is on the site itself
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, @"(?:src|url\(|background)=?""?(https?://[^""') ]+)"))
+            Assert.StartsWith("https://drop.example.com/", m.Groups[1].Value);
+    }
+
+    [Fact]
+    public void It_still_reads_without_images_and_works_with_a_bad_link()
+    {
+        var e = ShareEmailComposer.Compose(Ctx(photos: true) with { Link = "not a link" });
+        Assert.DoesNotContain("<img", e.Html);
+        Assert.DoesNotContain("/email/", e.Html);
+        Assert.Contains("Here are your", e.Html);
+    }
+
+    [Fact]
+    public void It_is_built_for_dark_screens_and_small_ones()
+    {
+        var html = ShareEmailComposer.Compose(Ctx(photos: false)).Html;
+        Assert.Contains("name=\"color-scheme\" content=\"dark\"", html);
+        Assert.Contains("@media (max-width:640px)", html);
+        Assert.Contains("name=\"viewport\"", html);
+        Assert.Contains("bgcolor=\"#0a0a0a\"", html); // the colours are set outright, so a client can't flip them
+        Assert.Contains("<title>Funmbi sent you 48 files</title>", html);
+    }
+
+    [Fact]
+    public void The_look_is_the_apps_look()
+    {
+        var html = ShareEmailComposer.Compose(Ctx(photos: false)).Html;
+        foreach (var colour in new[] { "#c6f432", "#ff5a1f", "#ff2e93", "#0a0a0a", "#f5f5f5" }) Assert.Contains(colour, html);
+        Assert.Contains("$</span> nitrodrp send --private", html);
+        Assert.Contains("nitrodrp inspect", html);
+        Assert.Contains("NITRO<span", html);
     }
 
     [Fact]
