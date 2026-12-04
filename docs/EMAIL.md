@@ -10,9 +10,14 @@ your domain but carries the sender's address as Reply-To.
 
 ## How the email looks
 
-The email uses NitroDrp's own look: near-black, a lime, orange, pink and blue stripe across the top, the wordmark, a big
-orange button, and a small strip with the number of files, the size and when the link ends. It reads well on a phone
-and in dark mode, and it carries a plain-text version too.
+The email is built to look like the app: a near-black card with a hard shadow on the app's dotted background, a
+terminal title bar, the pixel scene from the loading screen across the top (a race car on a NOS boost), the lime,
+orange, pink and blue stripe, the NITRODRP wordmark, and a big orange button with a pink edge. The facts are laid out
+like command output (`$ nitrodrp inspect`: files, size, expires, access, status), notes and small print look like code
+comments, and a password-protected link gets a pink warning box. It is dark by design, so it looks right in dark mode
+on phones, tablets and desktops, and it has a plain-text version too. The two pictures it loads (`/email/hero.png`,
+`/email/dots.png`) come from your own site and were drawn from the app's scene by `dev/make-email-art.mjs`. If a mail
+app blocks images, the email still reads fine without them.
 
 **Client pictures email.** Tick **Client pictures email** under the address boxes (on the upload page, or when emailing
 from the link's page) to send the client version instead. It says **"Here are your pictures. Thank you for booking
