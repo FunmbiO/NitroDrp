@@ -195,6 +195,7 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var cfg = await _http.GetFromJsonAsync<JsonElement>("/api/config");
         Assert.True(cfg.GetProperty("emailEnabled").GetBoolean());
+        Assert.Equal("Jaded Media", cfg.GetProperty("brandName").GetString());
         Assert.Equal(10, cfg.GetProperty("maxRecipientsPerRequest").GetInt32());
     }
 

@@ -264,7 +264,7 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
 
     async getConfig() {
       return {
-        emailEnabled: true, maxRecipientsPerRequest: MAX_PER_REQUEST, maxRecipientsPerShare: MAX_PER_SHARE, simulated: true,
+        emailEnabled: true, brandName: 'Jaded Media', maxRecipientsPerRequest: MAX_PER_REQUEST, maxRecipientsPerShare: MAX_PER_SHARE, simulated: true,
         limits: { maxFiles: 100, maxFileBytes: 20 * 1024 ** 3, maxTotalBytes: 50 * 1024 ** 3, blockedExtensions: BLOCKED, expiryDays: [1, 7, 30] },
       }
     },
@@ -274,6 +274,7 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
       const s = owned(token, ownerKey)
       if (s.status !== 'Active') throw new ApiError(409, 'not_ready', 'Finish uploading before emailing the link.')
       if (now() >= s.expiresAt) throw new ApiError(410, 'expired', 'This link has expired.')
+      if (req.style !== undefined && req.style !== 'pictures') throw new ApiError(400, 'bad_style', "That email style isn't available.")
       const { valid, invalid } = parseRecipients(req.recipients.join(' '))
       if (invalid.length) throw new ApiError(400, 'bad_email', `"${invalid[0]}" isn't a valid email address.`)
       if (!valid.length) throw new ApiError(400, 'no_recipients', 'Add at least one email address.')

@@ -27,13 +27,15 @@ export interface ShareView {
 export interface AppConfigLimits { maxFiles: number; maxFileBytes: number; maxTotalBytes: number; blockedExtensions: string[]; expiryDays: number[] }
 export interface AppConfig {
   emailEnabled: boolean
+  /** The name recipients know the sender by ("Jaded Media"). Absent on an older server. */
+  brandName?: string
   maxRecipientsPerRequest: number
   maxRecipientsPerShare: number
   limits?: AppConfigLimits
   /** Only the browser demo sets this: nothing is really sent. */
   simulated?: boolean
 }
-export interface EmailRequest { recipients: string[]; message?: string; senderName?: string; senderEmail?: string }
+export interface EmailRequest { recipients: string[]; message?: string; senderName?: string; senderEmail?: string; style?: 'pictures' }
 export interface EmailResult { email: string; sent: boolean; error?: string | null }
 export interface EmailResponse { results: EmailResult[]; remaining: number }
 export interface AuthStatus { passkeysEnabled: boolean; signedIn: boolean; hasPasskeys: boolean }

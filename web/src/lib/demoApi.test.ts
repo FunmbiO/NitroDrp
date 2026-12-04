@@ -142,6 +142,13 @@ describe('demo: emailing a link (simulated)', () => {
     expect(await code(api.sendEmail(c.token, c.ownerKey, { recipients: ['a@example.com'], message: 'x'.repeat(1001) }))).toBe('message_too_long')
   })
 
+  it('accepts the pictures style and refuses any other', async () => {
+    const { api, c } = await ready()
+    expect((await api.getConfig()).brandName).toBe('Jaded Media')
+    expect((await api.sendEmail(c.token, c.ownerKey, { recipients: ['a@example.com'], style: 'pictures' })).results[0].sent).toBe(true)
+    expect(await code(api.sendEmail(c.token, c.ownerKey, { recipients: ['b@example.com'], style: 'x' as 'pictures' }))).toBe('bad_style')
+  })
+
   it('stops at the lifetime cap', async () => {
     const { api, c } = await ready()
     const batch = (n: number, k: number) => ({ recipients: Array.from({ length: n }, (_, i) => `u${k}-${i}@example.com`) })

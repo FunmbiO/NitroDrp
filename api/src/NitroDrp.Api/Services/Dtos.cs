@@ -41,7 +41,7 @@ public sealed record EmailResult(string Email, bool Sent, string? Error);
 public sealed record EmailShareResponse(List<EmailResult> Results, int Remaining);
 /// <summary>The upload rules, published so the page can say "too big" or "can't send .exe files" before any upload starts.</summary>
 public sealed record UploadLimits(int MaxFiles, long MaxFileBytes, long MaxTotalBytes, string[] BlockedExtensions, int[] ExpiryDays);
-public sealed record ConfigResponse(bool EmailEnabled, int MaxRecipientsPerRequest, int MaxRecipientsPerShare, UploadLimits Limits);
+public sealed record ConfigResponse(bool EmailEnabled, int MaxRecipientsPerRequest, int MaxRecipientsPerShare, UploadLimits Limits, string BrandName);
 
 public sealed record ZipLinkResponse(string Url);
 public sealed record ZipEntryPlan(string Name, string StorageKey);
