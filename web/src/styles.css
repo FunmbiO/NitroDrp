@@ -231,3 +231,11 @@ html[data-embed] .hero-scene { display: none; }
 .kinds { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .kinds .check { min-height: 36px; font-weight: 400; font-size: 14px; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+
+/* One address per box */
+.addr-row { display: flex; gap: 8px; align-items: center; }
+.addr-row .input { flex: 1; min-width: 0; }
+.icon-btn { flex: none; width: 44px; height: 44px; border: 2px solid var(--ink); border-radius: 4px; background: var(--card); color: var(--ink); font: 700 22px/1 var(--mono); cursor: pointer; }
+.icon-btn:hover { border-color: var(--pink); color: var(--pink); }
+.icon-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.addr-actions { display: flex; }

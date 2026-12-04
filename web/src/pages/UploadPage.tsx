@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError, type AppConfig, type EmailResponse } from '../lib/api'
-import { EmailFields, draftProblem, emptyDraft, type EmailDraft } from '../components/EmailFields'
-import { parseRecipients } from '../lib/email'
+import { EmailFields, draftProblem, emptyDraft, recipientsOf, type EmailDraft } from '../components/EmailFields'
 import { EmailSent } from '../celebrate/EmailSent'
 import { checkDownloadLimit, checkFiles, checkPassword, MAX_PASSWORD, MAX_SECRET } from '../lib/validate'
 import { formatBytes } from '../lib/format'
@@ -69,7 +68,7 @@ export function UploadPage() {
   const fileProblem = fileChecks.general !== '' || fileChecks.perFile.some((p) => p !== '')
   const emailing = useEmail && !!config?.emailEnabled
   const emailProblem = emailing
-    ? parseRecipients(draft.recipients).valid.length === 0
+    ? recipientsOf(draft).length === 0
       ? 'Add at least one email address, or turn off sending by email.'
       : draftProblem(draft, config?.maxRecipientsPerRequest ?? 10)
     : ''
@@ -191,10 +190,11 @@ export function UploadPage() {
         try {
           emailOutcome = {
             response: await api.sendEmail(token, ownerKey, {
-              recipients: parseRecipients(draft.recipients).valid,
+              recipients: recipientsOf(draft),
               message: draft.message.trim() || undefined,
               senderName: draft.senderName.trim() || undefined,
               senderEmail: draft.senderEmail.trim() || undefined,
+              style: draft.style === 'pictures' ? 'pictures' : undefined,
             }),
           }
         } catch (e) {
@@ -346,7 +346,7 @@ export function UploadPage() {
               </label>
               {useEmail && (
                 <>
-                  <EmailFields draft={draft} onChange={setDraft} idPrefix="up" maxPerRequest={config.maxRecipientsPerRequest} disabled={busy} />
+                  <EmailFields draft={draft} onChange={setDraft} idPrefix="up" maxPerRequest={config.maxRecipientsPerRequest} brandName={config.brandName} disabled={busy} />
                   {config.simulated && <p className="hint" style={{ margin: 0 }}>Demo: no email is really sent.</p>}
                 </>
               )}

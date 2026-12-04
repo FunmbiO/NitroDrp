@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, type AppConfig, type EmailResponse, type EmailResult } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { EmailFields, draftProblem, emptyDraft, type EmailDraft } from '../components/EmailFields'
-import { parseRecipients } from '../lib/email'
+import { EmailFields, draftProblem, emptyDraft, recipientsOf, type EmailDraft } from '../components/EmailFields'
 import { EmailSent } from '../celebrate/EmailSent'
 import { formatBytes, formatExpiry } from '../lib/format'
 import { findRecent, removeRecent, type RecentShare } from '../lib/storage'
@@ -71,7 +70,7 @@ export function CreatedPage() {
       setError('Copy failed. Select the link and copy it manually.')
     }
   }
-  const { valid } = parseRecipients(draft.recipients)
+  const valid = recipientsOf(draft)
   const problem = draftProblem(draft, config?.maxRecipientsPerRequest ?? 10)
   const sendEmail = async () => {
     setSending(true)
@@ -82,6 +81,7 @@ export function CreatedPage() {
         message: draft.message.trim() || undefined,
         senderName: draft.senderName.trim() || undefined,
         senderEmail: draft.senderEmail.trim() || undefined,
+        style: draft.style === 'pictures' ? 'pictures' : undefined,
       })
       setResults((prev) => [...r.results, ...prev])
       setRemaining(r.remaining)
@@ -89,7 +89,7 @@ export function CreatedPage() {
       if (delivered > 0) setCelebration({ sent: delivered, total: r.results.length })
       // Keep the addresses that failed so they can be fixed and retried; clear the ones that went out.
       const failed = r.results.filter((x) => !x.sent).map((x) => x.email)
-      setDraft((d) => ({ ...d, recipients: failed.join(', ') }))
+      setDraft((d) => ({ ...d, recipients: failed.length ? failed : [''] }))
       if (!failed.length) setOpen(false)
     } catch (e) {
       setEmailError(e instanceof Error ? e.message : 'The email could not be sent.')
@@ -153,7 +153,7 @@ export function CreatedPage() {
             {remaining !== null && <p className="hint" style={{ margin: 0 }}>{remaining > 0 ? `You can email ${remaining} more ${remaining === 1 ? 'person' : 'people'} with this link.` : 'This link has reached its email limit. Copy the link to share it another way.'}</p>}
             {open && (
               <>
-                <EmailFields draft={draft} onChange={setDraft} idPrefix="cr" maxPerRequest={config.maxRecipientsPerRequest} disabled={sending} />
+                <EmailFields draft={draft} onChange={setDraft} idPrefix="cr" maxPerRequest={config.maxRecipientsPerRequest} brandName={config.brandName} disabled={sending} />
                 {config.simulated && <p className="hint" style={{ margin: 0 }}>Demo: no email is really sent.</p>}
                 <div className="actions">
                   <button type="button" className="btn big" disabled={sending || !valid.length || !!problem} onClick={sendEmail}>
