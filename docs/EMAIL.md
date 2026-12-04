@@ -8,6 +8,21 @@ What a recipient gets: a short message from **your brand** (`SENDER_NAME`) with 
 the expiry date, and the sender's note. **Replies go to the sender's own address**, because the mail is sent from
 your domain but carries the sender's address as Reply-To.
 
+## How the email looks
+
+The email uses NitroDrp's own look: near-black, a lime, orange, pink and blue stripe across the top, the wordmark, a big
+orange button, and a small strip with the number of files, the size and when the link ends. It reads well on a phone
+and in dark mode, and it carries a plain-text version too.
+
+**Client pictures email.** Tick **Client pictures email** under the address boxes (on the upload page, or when emailing
+from the link's page) to send the client version instead. It says **"Here are your pictures. Thank you for booking
+Jaded Media."** (your `SENDER_NAME`), the button reads **View your pictures**, the subject is *Your pictures from
+Jaded Media*, and the camera file names (`IMG_0412.jpg`) are left out. Your name appears as "From ..." when you type
+one, and your note still shows. It's chosen per send, so the same link can go out either way.
+
+**Addresses.** Each address has its own box. **+ Add another email** adds one (up to 10 at a time), **x** removes one, and
+Enter moves to the next box. Pasting several addresses at once spreads them across the boxes.
+
 ## What it will and won't do
 
 - **The password is never emailed.** If a link has a password, the email says so and tells the recipient to ask

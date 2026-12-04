@@ -31,10 +31,10 @@ await page.screenshot({ path: join(OUT, '1-upload.png') })
 
 // 1b. the optional "send by email" section, filled in
 await page.check('text=Also send the link by email')
-await page.fill('#up-to', 'client@example.com')
+await page.fill('#up-to-0', 'client@example.com')
 await page.fill('#up-name', 'Amina')
 await page.fill('#up-msg', 'Here are the final photos. Let me know if anything is missing.')
-await page.locator('#up-to').scrollIntoViewIfNeeded()
+await page.locator('#up-to-0').scrollIntoViewIfNeeded()
 await page.screenshot({ path: join(OUT, '5-email.png') })
 await page.uncheck('text=Also send the link by email')
 
