@@ -35,7 +35,8 @@ public sealed record UploadFileStatus(string Id, string Name, long Size, int Par
 public sealed record UploadStatusResponse(
     string Token, DateTimeOffset ExpiresAt, int PartSize, bool Finalized, IReadOnlyList<UploadFileStatus> Files);
 
-public sealed record EmailShareRequest(List<string>? Recipients, string? Message, string? SenderName, string? SenderEmail);
+/// <param name="Style">null or "standard" for the usual email, "pictures" for the client version ("Here are your pictures...").</param>
+public sealed record EmailShareRequest(List<string>? Recipients, string? Message, string? SenderName, string? SenderEmail, string? Style = null);
 public sealed record EmailResult(string Email, bool Sent, string? Error);
 public sealed record EmailShareResponse(List<EmailResult> Results, int Remaining);
 /// <summary>The upload rules, published so the page can say "too big" or "can't send .exe files" before any upload starts.</summary>

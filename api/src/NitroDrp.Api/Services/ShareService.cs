@@ -260,6 +260,12 @@ public sealed class ShareService(
         if (message is { Length: > 1000 })
             throw ServiceException.BadRequest("message_too_long", "Keep the message under 1,000 characters.");
         var replyTo = ParseOptionalAddress(req.SenderEmail);
+        var photos = req.Style switch
+        {
+            null or "" or "standard" => false,
+            "pictures" => true,
+            _ => throw ServiceException.BadRequest("bad_style", "That email style isn't available."),
+        };
         var senderName = ShareEmailComposer.OneLine(req.SenderName ?? "", 60) is { Length: > 0 } typed ? typed : _o.SenderName;
 
         if (!await store.TryReserveEmailsAsync(token, recipients.Count, cfg.MaxRecipientsPerShare, ct))
@@ -267,7 +273,7 @@ public sealed class ShareService(
 
         var composed = ShareEmailComposer.Compose(new ShareEmailContext(
             senderName, _o.SenderName, $"{_o.PublicBaseUrl!.TrimEnd('/')}/d/{token}", share.Files.Count, share.Files.Sum(f => f.Size),
-            share.ExpiresAt, share.PasswordHash is not null, share.Files.OrderBy(f => f.Order).Select(f => f.Name).ToList(), message));
+            share.ExpiresAt, share.PasswordHash is not null, share.Files.OrderBy(f => f.Order).Select(f => f.Name).ToList(), message, photos));
 
         var results = new List<EmailResult>();
         foreach (var to in recipients)

@@ -227,4 +227,17 @@ public class ShareEmailTests
         await _svc.SendEmailsAsync(c.Token, c.OwnerKey, new EmailShareRequest(["ok@example.com"], null, null, null), default);
         Assert.Empty(_notes.Events);
     }
+
+    [Fact]
+    public async Task The_pictures_style_sends_the_client_wording_and_an_unknown_style_is_refused()
+    {
+        var c = await Publish();
+        await _svc.SendEmailsAsync(c.Token, c.OwnerKey, new EmailShareRequest(["a@example.com"], null, "Funmbi", null, "pictures"), default);
+        var m = _mail.Sent.Single();
+        Assert.Equal("Your pictures from Jaded Media", m.Subject);
+        Assert.Contains("Thank you for booking Jaded Media.", m.TextBody);
+
+        Assert.Equal("bad_style", await CodeOf(_svc.SendEmailsAsync(c.Token, c.OwnerKey, new EmailShareRequest(["b@example.com"], null, null, null, "<script>"), default)));
+        Assert.Single(_mail.Sent); // the refused one sent nothing, and used none of the link's allowance
+    }
 }
