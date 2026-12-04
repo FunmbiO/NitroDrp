@@ -32,13 +32,11 @@ interface Props {
   onChange: (d: EmailDraft) => void
   idPrefix: string
   maxPerRequest: number
-  /** The name recipients know you by, for the wording of the pictures email. */
-  brandName?: string
   disabled?: boolean
 }
 
 /** The shared inputs for "also send this by email". The sender's address only receives replies; mail is sent from the server's own address. */
-export function EmailFields({ draft, onChange, idPrefix, maxPerRequest, brandName, disabled }: Props) {
+export function EmailFields({ draft, onChange, idPrefix, maxPerRequest, disabled }: Props) {
   const set = (patch: Partial<EmailDraft>) => onChange({ ...draft, ...patch })
   const rows = draft.recipients
   const valid = recipientsOf(draft)
@@ -61,7 +59,6 @@ export function EmailFields({ draft, onChange, idPrefix, maxPerRequest, brandNam
     set({ recipients: withRow(rows, maxPerRequest) })
   }
   const bad = (v: string) => v.trim() !== '' && !isPlainAddress(v.trim())
-  const thanks = brandName ? `Thank you for booking ${brandName}.` : 'Thank you for booking.'
 
   return (
     <div className="stack email-fields" style={{ gap: 14 }}>
@@ -133,16 +130,10 @@ export function EmailFields({ draft, onChange, idPrefix, maxPerRequest, brandNam
         <textarea id={`${idPrefix}-msg`} className="input" rows={3} maxLength={MAX_MESSAGE} disabled={disabled} value={draft.message} onChange={(e) => set({ message: e.target.value })} />
         <span className="hint" aria-live="off" style={{ textAlign: 'right' }}>{draft.message.length} / {MAX_MESSAGE}</span>
       </div>
-      <div className="stack" style={{ gap: 4 }}>
-        <label className="check">
-          <input type="checkbox" checked={draft.style === 'pictures'} disabled={disabled} onChange={(e) => set({ style: e.target.checked ? 'pictures' : 'standard' })} />
-          <span>Client pictures email</span>
-        </label>
-        <p className="hint" style={{ margin: 0 }}>
-          {draft.style === 'pictures' ? `Says "Here are your pictures. ${thanks}" and leaves out the file names.` : `Instead of the usual wording, says "Here are your pictures. ${thanks}"`}
-        </p>
-      </div>
-      <p className="hint" style={{ margin: 0 }}>The email contains the link, never the password. If you set a password, tell them separately.</p>
+      <label className="check">
+        <input type="checkbox" checked={draft.style === 'pictures'} disabled={disabled} onChange={(e) => set({ style: e.target.checked ? 'pictures' : 'standard' })} />
+        <span>Client pictures email</span>
+      </label>
     </div>
   )
 }

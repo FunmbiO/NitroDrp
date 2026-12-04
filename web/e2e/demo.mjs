@@ -155,9 +155,8 @@ try {
 
   const pics = form.locator('label:has-text("Client pictures email") input')
   ok(!(await pics.isChecked()), 'the pictures option starts off')
-  ok((await form.textContent('.email-fields')).includes('Thank you for booking Jaded Media.'), 'and says what it will write, with your name')
+  ok(!(await form.textContent('.email-fields')).match(/Thank you for booking|never the password/), 'no extra explanation text under the option')
   await pics.check()
-  ok((await form.textContent('.email-fields')).includes('leaves out the file names'), 'turned on, it says what changes')
   if (process.env.SHOT_DIR) await form.screenshot({ path: `${process.env.SHOT_DIR}/email-form.png`, fullPage: true })
   await form.click('button[type=submit]')
   await form.waitForURL('**/created/**', { timeout: 20_000 })

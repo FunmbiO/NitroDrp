@@ -346,7 +346,7 @@ export function UploadPage() {
               </label>
               {useEmail && (
                 <>
-                  <EmailFields draft={draft} onChange={setDraft} idPrefix="up" maxPerRequest={config.maxRecipientsPerRequest} brandName={config.brandName} disabled={busy} />
+                  <EmailFields draft={draft} onChange={setDraft} idPrefix="up" maxPerRequest={config.maxRecipientsPerRequest} disabled={busy} />
                   {config.simulated && <p className="hint" style={{ margin: 0 }}>Demo: no email is really sent.</p>}
                 </>
               )}

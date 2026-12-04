@@ -153,7 +153,7 @@ export function CreatedPage() {
             {remaining !== null && <p className="hint" style={{ margin: 0 }}>{remaining > 0 ? `You can email ${remaining} more ${remaining === 1 ? 'person' : 'people'} with this link.` : 'This link has reached its email limit. Copy the link to share it another way.'}</p>}
             {open && (
               <>
-                <EmailFields draft={draft} onChange={setDraft} idPrefix="cr" maxPerRequest={config.maxRecipientsPerRequest} brandName={config.brandName} disabled={sending} />
+                <EmailFields draft={draft} onChange={setDraft} idPrefix="cr" maxPerRequest={config.maxRecipientsPerRequest} disabled={sending} />
                 {config.simulated && <p className="hint" style={{ margin: 0 }}>Demo: no email is really sent.</p>}
                 <div className="actions">
                   <button type="button" className="btn big" disabled={sending || !valid.length || !!problem} onClick={sendEmail}>
