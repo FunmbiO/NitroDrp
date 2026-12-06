@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, type ShareView } from '../lib/api'
 import { formatBytes, formatExpiry } from '../lib/format'
 import { MAX_PASSWORD } from '../lib/validate'
+import { isInstalledOnIos, startDownload } from '../lib/download'
 import { DownloadIcon } from '../components/Icons'
 import { PixelLoader } from '../loader/PixelLoader'
 import { useMinimumLoading } from '../loader/useMinimumLoading'
@@ -11,17 +12,6 @@ type State =
   | { kind: 'loading' }
   | { kind: 'ready'; share: ShareView }
   | { kind: 'gone'; message: string }
-
-/** Starts a browser download without navigating away from the page. */
-function trigger(url: string, fileName?: string) {
-  const a = document.createElement('a')
-  a.href = url
-  if (fileName) a.download = fileName // only honoured for same-origin/blob URLs, which is all demo mode uses
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-}
 
 export function DownloadPage() {
   const { token = '' } = useParams()
@@ -89,7 +79,7 @@ export function DownloadPage() {
       // Browsers may block many programmatic downloads at once; space them out.
       for (const [i, l] of links.entries()) {
         if (i > 0) await new Promise((r) => setTimeout(r, 400))
-        trigger(l.url, l.name)
+        startDownload(l.url, l.name, links.length)
       }
       refresh()
     } catch (err) {
@@ -106,7 +96,7 @@ export function DownloadPage() {
     setBusy(true)
     try {
       const zip = await api.zipLink(token, password || undefined)
-      trigger(zip.url, zip.fileName)
+      startDownload(zip.url, zip.fileName)
       refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Download failed.')
@@ -144,6 +134,7 @@ export function DownloadPage() {
               {share.fileCount > 1 ? 'Download all as .zip' : 'Download'}
             </button>
             {exhausted && <p className="error" role="status">This link has reached its download limit.</p>}
+            {isInstalledOnIos() && <p className="note" role="note">On an iPhone, an installed app can't always save files. If nothing downloads, open this page in Safari instead.</p>}
             {error && <p className="error" role="alert">{error}</p>}
             {files && (
               <div className="dl-list">
