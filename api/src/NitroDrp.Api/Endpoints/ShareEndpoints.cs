@@ -103,8 +103,10 @@ public static class ShareEndpoints
             {
                 var res = http.Response;
                 res.ContentType = "application/zip";
-                res.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(plan.FileName)}";
+                // A plain filename for the browsers (iOS) that ignore the encoded one, and the encoded one for real names.
+                res.Headers.ContentDisposition = $"attachment; filename=\"{AsciiName(plan.FileName)}\"; filename*=UTF-8''{Uri.EscapeDataString(plan.FileName)}";
                 res.Headers.CacheControl = "no-store";
+                res.ContentLength = await ZipStreamer.MeasureAsync(plan.Entries.Select(e => (e.Name, e.Size)), ct);
                 await ZipStreamer.WriteAsync(res.Body, plan.Entries.Select(e => new ZipSource(e.Name, c => reader.OpenAsync(e.StorageKey, c))), ct);
             }
             finally
@@ -116,6 +118,13 @@ public static class ShareEndpoints
 
         shares.MapPost("/{token}/download", async (string token, [FromBody] DownloadRequest body, ShareService svc, CancellationToken ct) =>
             Results.Ok(await svc.DownloadAsync(token, body, ct))).RequireRateLimiting("password");
+    }
+
+    /// <summary>A header-safe version of a file name: ASCII letters, digits and a few marks; anything else becomes "_".</summary>
+    internal static string AsciiName(string name)
+    {
+        var clean = new string(name.Select(c => c is >= ' ' and < '\u007f' && c is not ('"' or '\\' or ';' or '%' or '/') ? c : '_').ToArray()).Trim();
+        return clean.Length == 0 ? "files.zip" : clean;
     }
 
     /// <summary>The signed-in owner may act on any of their links; otherwise the link's own owner key is needed.</summary>

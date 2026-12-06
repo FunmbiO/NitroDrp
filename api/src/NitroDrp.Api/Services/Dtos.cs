@@ -44,5 +44,5 @@ public sealed record UploadLimits(int MaxFiles, long MaxFileBytes, long MaxTotal
 public sealed record ConfigResponse(bool EmailEnabled, int MaxRecipientsPerRequest, int MaxRecipientsPerShare, UploadLimits Limits, string BrandName);
 
 public sealed record ZipLinkResponse(string Url);
-public sealed record ZipEntryPlan(string Name, string StorageKey);
+public sealed record ZipEntryPlan(string Name, string StorageKey, long Size);
 public sealed record ZipPlan(string FileName, IReadOnlyList<ZipEntryPlan> Entries);

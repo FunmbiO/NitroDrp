@@ -28,6 +28,59 @@ public static class ZipStreamer
     }
 
     /// <summary>
+    /// The exact size of the zip WriteAsync would produce for entries of these sizes. Browsers (iPhones especially) cope
+    /// far better with a download whose size is known up front: it gets a real progress bar and is not cut off as
+    /// "unknown length". Sizes are all that matter, so zeros stand in for the contents; nothing is read from storage.
+    /// </summary>
+    public static async Task<long> MeasureAsync(IEnumerable<(string Name, long Size)> entries, CancellationToken ct)
+    {
+        var counter = new CountingStream();
+        await WriteAsync(counter, entries.Select(e => new ZipSource(e.Name, _ => Task.FromResult<Stream>(new ZeroStream(e.Size)))), ct);
+        return counter.Length;
+    }
+
+    private sealed class CountingStream : Stream
+    {
+        private long _count;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _count;
+        public override long Position { get => _count; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => _count += count;
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) { _count += buffer.Length; return ValueTask.CompletedTask; }
+    }
+
+    private sealed class ZeroStream(long length) : Stream
+    {
+        private long _left = length;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position { get => length - _left; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => Take(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer) => Take(buffer);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromResult(Take(buffer.Span));
+        private int Take(Span<byte> buffer)
+        {
+            var n = (int)Math.Min(buffer.Length, _left);
+            buffer[..n].Clear();
+            _left -= n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// ZipArchive still writes its small headers and data descriptors synchronously, which Kestrel forbids
     /// on the response body (and blocking threads would be wrong anyway). Those few bytes are buffered and
     /// flushed asynchronously ahead of the next async write, so byte order is preserved and file data,

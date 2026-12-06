@@ -123,9 +123,12 @@ public class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("application/zip", res.Content.Headers.ContentType!.MediaType);
-        Assert.Equal("attachment; filename*=UTF-8''Jaded%20Media%20files.zip", string.Join("", res.Content.Headers.GetValues("Content-Disposition")));
+        // a plain name for iOS, the encoded one for everything else
+        Assert.Equal("attachment; filename=\"Jaded Media files.zip\"; filename*=UTF-8''Jaded%20Media%20files.zip", string.Join("", res.Content.Headers.GetValues("Content-Disposition")));
 
-        using var zip = new ZipArchive(await res.Content.ReadAsStreamAsync(), ZipArchiveMode.Read);
+        var bytes = await res.Content.ReadAsByteArrayAsync();
+        Assert.Equal(bytes.Length, res.Content.Headers.ContentLength); // the size is announced up front, and it is right
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
         Assert.Equal(["a.txt", "b.txt", "a (2).txt"], zip.Entries.Select(e => e.FullName));
         using var r = new StreamReader(zip.GetEntry("b.txt")!.Open());
         Assert.Equal("bravo!", await r.ReadToEndAsync());

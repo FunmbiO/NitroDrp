@@ -232,7 +232,7 @@ public sealed class ShareService(
         var files = share.Files.OrderBy(f => f.Order).ToList();
         var names = ZipStreamer.UniqueNames(files.Select(f => f.Name));
         var fileName = FileNames.Sanitize($"{share.SenderName} files.zip");
-        return new ZipPlan(fileName.Length > 0 ? fileName : "files.zip", files.Select((f, i) => new ZipEntryPlan(names[i], f.StorageKey)).ToList());
+        return new ZipPlan(fileName.Length > 0 ? fileName : "files.zip", files.Select((f, i) => new ZipEntryPlan(names[i], f.StorageKey, f.Size)).ToList());
     }
 
     public ConfigResponse GetConfig() =>
