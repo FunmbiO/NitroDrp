@@ -24,6 +24,7 @@ The demo site is installable the same way.
   reopen the app and press **Resume upload**: finished parts are never sent again.
 - **Notifications:** once it's set up on your server, the bell page can send a message to your phone when a link is
   downloaded, runs out or is about to expire. On an iPhone this only works for the app **on the Home Screen** (iOS 16.4 or newer). See [NOTIFICATIONS.md](NOTIFICATIONS.md).
+- **Downloads on an iPhone:** a zip (or a single file) goes to **Downloads** in Files. In Safari, tap the arrow that appears next to the address bar to watch it and open it. The zip's size is known up front, so you get a real progress bar. If you've installed NitroDrp to the Home Screen and a download does nothing, open the link in Safari instead: iPhones are less willing to save files from installed apps.
 - **Offline:** the app opens without a connection and says you're offline. Creating and opening links, uploads
   and downloads need one. Nothing private is saved on the phone by the app's offline copy (see below).
 - **Updates:** when a new version is deployed, the app picks it up the next time it opens (sometimes the second
