@@ -46,6 +46,7 @@ try {
   // Make a link with a limit of one, download it: the owner is told twice.
   await page.goto(`${BASE}/`)
   await page.locator('input[type=file]').setInputFiles(file)
+  await page.click('button.more-toggle')
   await page.fill('#limit', '1')
   await page.getByRole('button', { name: /^(create|get a|upload)/i }).first().click()
   await page.waitForURL(/\/created\//, { timeout: 30000 })

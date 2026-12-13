@@ -58,7 +58,6 @@ const EXPIRY = [
 export function UploadPage() {
   const nav = useNavigate()
   const input = useRef<HTMLInputElement>(null)
-  const folderInput = useRef<HTMLInputElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [stats, setStats] = useState<{ bytes: number; speed: number | null; eta: number | null; filesDone: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -125,6 +124,15 @@ export function UploadPage() {
     if (!list || busy) return
     const fresh = [...list].map((file) => ({ file, uploaded: 0, done: false }))
     setItems((cur) => [...cur, ...fresh])
+  }
+  /** A folder picker made on the spot, so the page has one file input (and one obvious "choose files" control). */
+  const pickFolder = () => {
+    const el = document.createElement('input')
+    el.type = 'file'
+    el.multiple = true
+    el.setAttribute('webkitdirectory', '')
+    el.onchange = () => addFiles(el.files)
+    el.click()
   }
   const patch = (index: number, p: Partial<Item>) => setItems((cur) => cur.map((it, i) => (i === index ? { ...it, ...p } : it)))
 
@@ -346,13 +354,12 @@ export function UploadPage() {
             <div className="title">{items.length ? (TOUCH ? 'Add more files' : 'Drop more files here') : TOUCH ? 'Choose what to send' : 'Drop files here'}</div>
             {!items.length && <div className="muted" style={{ fontSize: 15 }}>{TOUCH ? 'Photos, videos or any other files' : 'or pick them from your computer'}</div>}
             <input ref={input} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-            {FOLDERS && <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: '' }} onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />}
             <div className="drop-actions">
               <button type="button" className="btn outline" disabled={busy} onClick={() => input.current?.click()}>
                 {TOUCH ? 'Choose files' : 'Browse files'}
               </button>
               {FOLDERS && (
-                <button type="button" className="link-btn icon-link" disabled={busy} onClick={() => folderInput.current?.click()}>
+                <button type="button" className="link-btn icon-link" disabled={busy} onClick={pickFolder}>
                   <FolderIcon /> Add a folder
                 </button>
               )}

@@ -42,6 +42,11 @@ writeFileSync(smallFile, randomBytes(700_000))
 
 const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+// No save dialog in this test: the browser's own download takes the file (as in Firefox or Safari).
+await context.addInitScript(() => {
+  window.showSaveFilePicker = undefined
+  window.showDirectoryPicker = undefined
+})
 const page = await context.newPage()
 
 const errors = []
@@ -62,6 +67,8 @@ try {
   ok((await page.locator('#key').count()) === 0, 'no access key field in demo mode')
   await page.setInputFiles('input[type=file]', [bigFile, smallFile])
   await page.click('button:has-text("30 days")')
+  ok((await page.locator('#limit').count()) === 0, 'password and download limit wait under "More options"')
+  await page.click('button.more-toggle')
   await page.check('text=Require a password')
   await page.fill('#pw', 'secret1')
   await page.fill('#limit', '2')
@@ -220,6 +227,7 @@ try {
   await opener.waitForSelector('text=Download all as .zip')
   ok(true, 'a link inside a message opens its download page')
   await opener.goto(`${BASE}/open`)
+  await opener.waitForSelector('#open-link')
   await opener.evaluate(() => {
     const i = document.getElementById('open-link')
     i.focus()
@@ -256,6 +264,7 @@ try {
   await pick('ok.txt')
   ok((await v.locator('.field-error').count()) === 0 && (await submit.isEnabled()), 'a normal file is fine')
 
+  await v.click('button.more-toggle')
   for (const bad of ['abc', '0', '-3', '2.5', '1e3', '10001', '5 downloads']) {
     await v.fill('#limit', bad)
     ok((await v.textContent('#limit-err')).includes('whole number') && (await submit.isDisabled()), `download limit "${bad}" is refused with a reason`)

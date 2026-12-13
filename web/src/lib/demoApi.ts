@@ -405,7 +405,11 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
       const targets = fileId ? s.files.filter((f) => f.id === fileId) : s.files
       if (!targets.length) throw new ApiError(404, 'file_not_found', "That file isn't part of this link.")
       countDownload(s)
-      return targets.map((f) => ({ id: f.id, name: f.name, size: f.size, url: makeUrl(placeholder(f)) }))
+      // The size is the placeholder's own, so the page's byte-for-byte check holds in the demo too.
+      return targets.map((f) => {
+        const bytes = placeholder(f)
+        return { id: f.id, name: f.name, size: bytes.length, url: makeUrl(bytes) }
+      })
     },
   }
 

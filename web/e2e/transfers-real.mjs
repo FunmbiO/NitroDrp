@@ -45,6 +45,7 @@ function randBytes(n) {
 // Stand-ins for the save dialogs: write into OPFS, under the names the page asked for.
 const opfsPickers = () => {
   window.showSaveFilePicker = async ({ suggestedName }) => {
+    window.__picked = true
     const root = await navigator.storage.getDirectory()
     return root.getFileHandle(suggestedName, { create: true })
   }
@@ -112,10 +113,20 @@ try {
   await rp.waitForFunction(() => document.querySelector('.xfer-transferring .xfer-meta')?.textContent.includes('/s'), null, { timeout: 10_000 })
   ok(/MB\/s|KB\/s/.test(await rp.textContent('.xfer-transferring .xfer-meta')), 'and a measured speed')
   await rp.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/download-progress.png` : join(dir, 'p.png') })
-  await rp.waitForSelector('.xfer-completed', { timeout: 60_000 })
+  const saved = await rp.waitForEvent('download', { timeout: 60_000 })
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  const bigPath = join(dir, 'got-footage.bin')
+  await saved.saveAs(bigPath)
+  ok(saved.suggestedFilename() === 'footage.bin' && sha(readFileSync(bigPath)) === files['footage.bin'], 'one click: downloaded in the page with progress, then saved under its name, byte for byte')
+  ok(!(await rp.evaluate(() => window.__picked)), 'no Save dialog for a file this size')
+
+  // a file bigger than the in-page limit goes straight to disk instead (Chrome/Edge), still with progress
+  await rp.evaluate(() => (window.__nitrodrpMemoryLimit = 10 * 1024 * 1024))
+  await rp.click('button[aria-label="Download footage.bin"]')
+  await rp.waitForFunction(() => [...document.querySelectorAll('.xfer-completed')].some((x) => x.textContent.includes('Saved where you chose')), null, { timeout: 60_000 })
   const big = await readOpfs(rp, 'footage.bin')
-  ok(big.sha === files['footage.bin'], `the 60 MB file saved to disk is byte for byte the original (${big.size} bytes)`)
+  ok(big.sha === files['footage.bin'], `a big file goes to disk through the Save dialog, byte for byte (${big.size} bytes)`)
+  await rp.evaluate(() => delete window.__nitrodrpMemoryLimit)
 
   // everything into a folder
   await rp.click('button:has-text("Save to a folder instead")')
@@ -125,13 +136,13 @@ try {
   ok(same === 7, `"Save to a folder" put all 7 files there, each byte for byte (${same}/7)`)
 
   // the zip, to disk, with progress
-  await rp.click('button:has-text("Download all as .zip")')
-  await rp.waitForFunction(() => [...document.querySelectorAll('.xfer-completed')].some((x) => x.textContent.includes('.zip')), null, { timeout: 60_000 })
-  const zip = await readOpfs(rp, 'Someone files.zip').catch(() => null) ?? (await rp.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    for await (const [n] of root.entries()) if (n.endsWith('.zip')) return n
-  }).then((n) => readOpfs(rp, n)))
-  ok(zip.size > 60 * 1024 * 1024, `the zip of everything was written to disk (${(zip.size / 1e6).toFixed(1)} MB)`)
+  const [zipDl] = await Promise.all([rp.waitForEvent('download', { timeout: 60_000 }), rp.click('button:has-text("Download all as .zip")')])
+  const zipPath = join(dir, 'got.zip')
+  await zipDl.saveAs(zipPath)
+  const listing = execFileSync('unzip', ['-l', zipPath]).toString()
+  ok(zipDl.suggestedFilename().endsWith('files.zip') && Object.keys(files).every((n) => listing.includes(n)), `the zip of everything downloads with progress and holds all 7 files (${(readFileSync(zipPath).length / 1e6).toFixed(1)} MB)`)
+  execFileSync('unzip', ['-o', '-q', zipPath, '-d', join(dir, 'unzipped')])
+  ok(Object.entries(files).every(([n, h]) => sha(readFileSync(join(dir, 'unzipped', n))) === h), 'every file inside the zip is byte for byte the original')
 
   // viewer: open a photo, move with the keyboard, download from it
   await rp.click('.tile >> nth=0')

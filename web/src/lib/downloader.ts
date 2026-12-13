@@ -49,8 +49,13 @@ const w = typeof window !== 'undefined' ? (window as unknown as { showSaveFilePi
 /** Writing straight to disk: Chromium on a computer (phones don't offer it). */
 export const canSaveToDisk = () => !mobile && typeof w.showSaveFilePicker === 'function'
 export const canSaveToFolder = () => !mobile && typeof w.showDirectoryPicker === 'function'
-/** The most a phone (or a browser without disk access) holds in memory before letting the browser download instead. */
-export const memoryLimit = () => (mobile ? 400 : 1024) * 1024 * 1024
+/**
+ * Up to this size a download happens in the page (real progress, one click, no dialog) and is saved at the end.
+ * Bigger ones go straight to disk where the browser allows it (Chrome/Edge: one Save dialog, then progress and
+ * resume), or to the browser's own downloads. Tests can lower it with window.__nitrodrpMemoryLimit.
+ */
+export const memoryLimit = () =>
+  (globalThis as { __nitrodrpMemoryLimit?: number }).__nitrodrpMemoryLimit ?? (mobile ? 400 : 1024) * 1024 * 1024
 
 /** Can this device hand files to its share sheet (where "Save Image" / "Save Video" live)? Checked with a real test file. */
 export function canShareFiles(): boolean {
@@ -99,20 +104,25 @@ export function downloadOne(target: Target, getLink: () => Promise<Link>, kind: 
   const ctl = new AbortController()
   const cancel = () => ctl.abort(new DOMException('Cancelled', 'AbortError'))
   transfers.add({ id, kind, title: target.name, state: 'preparing', total: target.size || null, cancel })
-  const pick = canSaveToDisk() ? w.showSaveFilePicker!({ suggestedName: target.name }) : null
+  // Only big files get the Save dialog (it must open now, while the click is fresh); the rest download in the page.
+  const pick = canSaveToDisk() && target.size > memoryLimit() ? w.showSaveFilePicker!({ suggestedName: target.name }) : null
 
   const run = async () => {
     let link: Link | null = null
     try {
       const handle = pick ? await pick : null
       link = await getLink()
-      let report = progressReporter(id, target.size || null)
+      // The link says how big the file really is; that is what the bytes are checked against.
+      const size = link.size || target.size
+      // A zip's exact size only comes with the response (Content-Length); its files' total is just a guide.
+      const exact = kind === 'zip' ? null : size || null
+      let report = progressReporter(id, exact)
       if (handle) {
         const writable = await handle.createWritable()
         try {
           await fetchInto(link.url, diskSink(writable), {
             signal: ctl.signal,
-            total: target.size || null,
+            total: exact,
             onTotal: (n) => (report = progressReporter(id, n)),
             onBytes: (b) => report(b),
             onRetry: () => transfers.update(id, { state: 'retrying' }),
@@ -130,24 +140,24 @@ export function downloadOne(target: Target, getLink: () => Promise<Link>, kind: 
         transfers.update(id, { state: 'completed', bytes: done?.total ?? done?.bytes ?? 0, speed: null, eta: null, cancel: undefined, message: 'Saved where you chose.' })
         return
       }
-      if (!target.size || target.size > memoryLimit()) return handOff(id, link.url, target.name)
+      if (!size || size > memoryLimit()) return handOff(id, link.url, target.name)
       const mem = memorySink()
       try {
-        await fetchInto(link.url, mem.sink, { signal: ctl.signal, total: target.size, onBytes: report, onRetry: () => transfers.update(id, { state: 'retrying' }) })
+        await fetchInto(link.url, mem.sink, { signal: ctl.signal, total: exact, onTotal: (n) => (report = progressReporter(id, n)), onBytes: (b) => report(b), onRetry: () => transfers.update(id, { state: 'retrying' }) })
       } catch (e) {
         if (e instanceof CannotReadHere) return handOff(id, link.url, target.name)
         throw e
       }
-      const file = mem.toFile(target.name, photoLibraryType(target.name) ?? 'application/octet-stream')
+      const file = mem.toFile(target.name, kind === 'zip' ? 'application/zip' : photoLibraryType(target.name) ?? 'application/octet-stream')
       if (mobile) {
         // A phone needs a tap to save; the download itself is done.
-        transfers.update(id, { state: 'ready', bytes: target.size, speed: null, eta: null, cancel: undefined, message: 'Downloaded. Tap Save to keep it.', action: { label: 'Save', run: () => {
+        transfers.update(id, { state: 'ready', bytes: file.size, speed: null, eta: null, cancel: undefined, message: 'Downloaded. Tap Save to keep it.', action: { label: 'Save', run: () => {
           saveFromMemory(file)
           transfers.update(id, { state: 'completed', action: undefined, message: ios ? 'Choose where to keep it in the sheet (Save to Files, or Save Image / Save Video).' : 'Saved to your downloads.' })
         } } })
       } else {
         saveFromMemory(file)
-        transfers.update(id, { state: 'completed', bytes: target.size, speed: null, eta: null, cancel: undefined, message: 'Downloaded and handed to your browser to save.' })
+        transfers.update(id, { state: 'completed', bytes: file.size, total: file.size, speed: null, eta: null, cancel: undefined, message: 'Downloaded and handed to your browser to save.' })
       }
     } catch (e) {
       if (isAbort(e)) {
@@ -247,7 +257,7 @@ export function saveToPhotos(targets: Target[], getLinks: () => Promise<Link[]>)
     try {
       const wanted = new Set(targets.map((t) => t.id))
       const links = (await getLinks()).filter((l) => wanted.has(l.id))
-      const report = progressReporter(id, total)
+      const report = progressReporter(id, links.reduce((a, l) => a + l.size, 0))
       const files: File[] = []
       let before = 0
       for (const [i, l] of links.entries()) {
@@ -281,7 +291,9 @@ export function saveToPhotos(targets: Target[], getLinks: () => Promise<Link[]>)
 
 /** The whole link as one zip, streamed by the server. To disk with progress where possible, otherwise the browser's own download. */
 export function downloadZip(fileName: string, totalHint: number, getUrl: () => Promise<string>) {
-  if (canSaveToDisk()) return downloadOne({ id: 'zip', name: fileName, size: 0 }, async () => ({ id: 'zip', name: fileName, size: totalHint, url: await getUrl() }), 'zip')
+  // The zip is a little bigger than its files (headers); the server's Content-Length gives the exact size.
+  if (canSaveToDisk() || totalHint <= memoryLimit())
+    return downloadOne({ id: 'zip', name: fileName, size: totalHint }, async () => ({ id: 'zip', name: fileName, size: 0, url: await getUrl() }), 'zip')
   const id = newTransferId()
   transfers.add({ id, kind: 'zip', title: fileName, state: 'preparing', total: null, message: 'Preparing the zip…' })
   getUrl().then(
