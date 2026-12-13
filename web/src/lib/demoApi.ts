@@ -4,6 +4,7 @@
  * page: uploaded files are never read or sent anywhere, and "downloads" are small placeholder files.
  * Shares live in localStorage so a link opened in another tab of the same browser works.
  */
+import { kindOf } from './media'
 import type { Api, CreateShareResponse, DownloadLink, NotificationDevice, NotificationItem, NotificationKind, NotificationsView, ShareSummary, ShareView, UploadStatus, ZipLink } from './api'
 import { ApiError } from './errors'
 import type { UploadedPart } from './upload'
@@ -159,6 +160,8 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
     if (ownerKey !== undefined && ownerKey !== s.ownerKey) throw new ApiError(403, 'bad_owner_key', "You can't change this link.")
     return s
   }
+  // Previews live only for this visit (object URLs): the demo never stores what you pick.
+  const previews = new Map<string, { thumb?: string; view?: string }>()
   const view = (s: DemoShare, unlocked: boolean): ShareView => ({
     token: s.token,
     senderName: s.senderName,
@@ -167,7 +170,12 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
     downloadsRemaining: s.limit > 0 ? Math.max(0, s.limit - s.count) : null,
     totalSize: s.files.reduce((a, f) => a + f.size, 0),
     fileCount: s.files.length,
-    files: !s.password || unlocked ? s.files.map(({ id, name, size }) => ({ id, name, size })) : null,
+    files: !s.password || unlocked
+      ? s.files.map(({ id, name, size }) => {
+          const p = previews.get(`${s.token}/${id}`)
+          return { id, name, size, kind: kindOf(name), thumb: p?.view && p.thumb ? p.thumb : null, view: p?.view && p.thumb ? p.view : null, stream: null }
+        })
+      : null,
   })
   const countDownload = (s: DemoShare) => {
     s.count++
@@ -365,6 +373,14 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
       }
     },
 
+    async beginPreview(token, fileId, ownerKey) {
+      owned(token, ownerKey)
+      return { thumbUrl: `demo-preview://${token}/${fileId}/thumb`, viewUrl: `demo-preview://${token}/${fileId}/view` }
+    },
+    async completePreview(token, _fileId, ownerKey) {
+      owned(token, ownerKey)
+    },
+
     async getShare(token) {
       return view(active(token), false)
     },
@@ -434,5 +450,13 @@ export function createDemoBackend(store: DemoStore, opts: DemoOptions = {}) {
     })
   }
 
-  return { api, putPart }
+  /** Stands in for the preview PUT: keeps the picture in memory for this visit. */
+  async function putPreview(url: string, body: Blob): Promise<void> {
+    const m = url.match(/^demo-preview:\/\/([^/]+)\/([^/]+)\/(thumb|view)$/)
+    if (!m) throw new Error('Unexpected preview URL in demo mode')
+    const key = `${m[1]}/${m[2]}`
+    previews.set(key, { ...previews.get(key), [m[3]]: URL.createObjectURL(body) })
+  }
+
+  return { api, putPart, putPreview }
 }

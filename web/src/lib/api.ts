@@ -21,7 +21,19 @@ export interface ShareView {
   downloadsRemaining: number | null
   totalSize: number
   fileCount: number
-  files: { id: string; name: string; size: number }[] | null
+  files: ShareFileView[] | null
+}
+/** One file on the recipient page. Preview URLs are present when the sender's browser made previews. */
+export interface ShareFileView {
+  id: string
+  name: string
+  size: number
+  /** photo, raw, video or file. Absent on an older server. */
+  kind?: 'photo' | 'raw' | 'video' | 'file'
+  thumb?: string | null
+  view?: string | null
+  /** The original video, for playing in the page. */
+  stream?: string | null
 }
 /** What a link may hold, so the page can check files before uploading. Absent on an older server. */
 export interface AppConfigLimits { maxFiles: number; maxFileBytes: number; maxTotalBytes: number; blockedExtensions: string[]; expiryDays: number[] }
@@ -162,6 +174,11 @@ const realApi = {
   getConfig: () => call<AppConfig>('GET', '/config'),
   sendEmail: (token: string, ownerKey: string | undefined, body: EmailRequest) =>
     call<EmailResponse>('POST', `/shares/${token}/email`, { body, headers: owner(ownerKey) }),
+
+  beginPreview: (token: string, fileId: string, ownerKey: string | undefined) =>
+    call<{ thumbUrl: string; viewUrl: string }>('POST', `/shares/${token}/files/${fileId}/preview`, { headers: owner(ownerKey) }),
+  completePreview: (token: string, fileId: string, ownerKey: string | undefined) =>
+    call<void>('POST', `/shares/${token}/files/${fileId}/preview/complete`, { headers: owner(ownerKey) }),
 
   getShare: (token: string) => call<ShareView>('GET', `/shares/${token}`),
   unlock: (token: string, password: string) => call<ShareView>('POST', `/shares/${token}/unlock`, { body: { password } }),
