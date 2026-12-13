@@ -337,3 +337,13 @@ html[data-embed] .hero-scene { display: none; }
 .xfer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 2px; }
 .xfer-actions .btn { min-height: 42px; }
 html.has-xfer body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* Phone: the send button within reach while scrolling a long file list */
+.send-bar { display: none; }
+@media (max-width: 900px) {
+  .send-bar { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 14px; border: 2px solid var(--ink); border-radius: 8px; background: rgba(21, 21, 21, 0.97); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55); }
+  .send-bar .bar { flex-basis: 100%; }
+  .send-bar-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font: 13px var(--mono); color: var(--muted); }
+  .send-bar-text strong { color: var(--ink); font-size: 14px; }
+  .send-bar .btn { min-height: 46px; }
+}

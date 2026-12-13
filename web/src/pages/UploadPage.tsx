@@ -59,6 +59,17 @@ export function UploadPage() {
   const nav = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  // On a phone the options and the send button sit below the file list; a bar along the bottom keeps them in reach
+  // whenever the real button is off screen.
+  const sendArea = useRef<HTMLDivElement>(null)
+  const [sendVisible, setSendVisible] = useState(true)
+  useEffect(() => {
+    const el = sendArea.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => setSendVisible(e.isIntersecting))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
   const [stats, setStats] = useState<{ bytes: number; speed: number | null; eta: number | null; filesDone: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const cancelled = useRef(false)
@@ -490,7 +501,7 @@ export function UploadPage() {
             </div>
           )}
 
-          <div className="stack" style={{ paddingTop: 4 }}>
+          <div className="stack" style={{ paddingTop: 4 }} ref={sendArea}>
             {busy ? (
               <button type="button" className="btn big outline" onClick={cancel}>Cancel upload</button>
             ) : (
@@ -504,6 +515,29 @@ export function UploadPage() {
           </div>
         </form>
       </div>
+      {items.length > 0 && !sendVisible && (
+        <div className="send-bar" role="region" aria-label="Send">
+          {busy && stats ? (
+            <>
+              <div className="send-bar-text">
+                <strong>Uploading · {pct}%</strong>
+                <span>{stats.filesDone} of {items.length} files{stats.speed ? ` · ${formatSpeed(stats.speed)}` : ''}</span>
+              </div>
+              <div className="bar big" aria-hidden="true"><div style={{ width: `${pct}%` }} /></div>
+            </>
+          ) : (
+            <>
+              <div className="send-bar-text">
+                <strong>{items.length} file{items.length === 1 ? '' : 's'} · {formatBytes(total)}</strong>
+                <span>Expires after {EXPIRY.find((o) => o.days === days)?.label}</span>
+              </div>
+              <button type="button" className="btn" disabled={!canSend} onClick={() => (canSend ? void send() : sendArea.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))}>
+                {resuming ? 'Resume upload' : 'Create link'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {celebration && <EmailSent sent={celebration.sent} total={celebration.total} onDone={celebration.done} />}
     </main>
   )

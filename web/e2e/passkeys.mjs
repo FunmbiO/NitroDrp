@@ -116,6 +116,11 @@ try {
   // ---- an in-app loader that has appeared lingers a moment, even if the data arrives sooner ----
   const slowLink = await publish(A.context)
   openLink = await publish(A.context)
+  // pages load on demand: load the download page's code once first, so only the link details are slow below
+  const warm = await A.context.newPage()
+  await warm.goto(`${BASE}/d/${openLink.token}`)
+  await warm.waitForSelector('.dl-row')
+  await warm.close()
   const slow = await A.context.newPage()
   await slow.route(`**/api/shares/${slowLink.token}`, async (route) => {
     await new Promise((r) => setTimeout(r, 700)) // the link details arrive after 0.7 s
