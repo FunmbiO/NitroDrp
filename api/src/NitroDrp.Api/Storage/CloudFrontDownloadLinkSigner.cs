@@ -31,6 +31,28 @@ public sealed class CloudFrontDownloadLinkSigner(string domain, string keyPairId
         return $"{url}&Expires={expires}&Signature={CloudFrontBase64(signature)}&Key-Pair-Id={keyPairId}";
     }
 
+    public string SignInline(string storageKey, DateTimeOffset expires)
+    {
+        var url = $"https://{domain}/{storageKey}";
+        var policy = $"{{\"Statement\":[{{\"Resource\":\"{url}\",\"Condition\":{{\"DateLessThan\":{{\"AWS:EpochTime\":{expires.ToUnixTimeSeconds()}}}}}}}]}}";
+        var signature = privateKey.SignData(Encoding.UTF8.GetBytes(policy), HashAlgorithmName.SHA1, RSASignaturePadding.Pkcs1);
+        return $"{url}?Expires={expires.ToUnixTimeSeconds()}&Signature={CloudFrontBase64(signature)}&Key-Pair-Id={keyPairId}";
+    }
+
+    /// <summary>
+    /// A custom policy for everything under the folder ("d7/token/p/*"): one RSA signature however many previews a
+    /// link has. Only the preview folder is ever signed this way, never the originals.
+    /// </summary>
+    public Func<string, string> InlineSigner(string folder, DateTimeOffset expires)
+    {
+        var policy = $"{{\"Statement\":[{{\"Resource\":\"https://{domain}/{folder}*\",\"Condition\":{{\"DateLessThan\":{{\"AWS:EpochTime\":{expires.ToUnixTimeSeconds()}}}}}}}]}}";
+        var bytes = Encoding.UTF8.GetBytes(policy);
+        var query = $"Policy={CloudFrontBase64(bytes)}&Signature={CloudFrontBase64(privateKey.SignData(bytes, HashAlgorithmName.SHA1, RSASignaturePadding.Pkcs1))}&Key-Pair-Id={keyPairId}";
+        return key => key.StartsWith(folder, StringComparison.Ordinal)
+            ? $"https://{domain}/{key}?{query}"
+            : throw new ArgumentException("Only objects in the signed folder can use this signature.", nameof(key));
+    }
+
     /// <summary>CloudFront's URL-safe base64 variant: + - = _ / ~</summary>
     public static string CloudFrontBase64(byte[] data) =>
         Convert.ToBase64String(data).Replace('+', '-').Replace('=', '_').Replace('/', '~');

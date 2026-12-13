@@ -21,5 +21,11 @@ public interface IFileStorage
     Task<Stream> OpenReadAsync(string key, CancellationToken ct);
 
     string PresignDownload(string key, string fileName, TimeSpan ttl);
+
+    /// <summary>A presigned PUT for one small object (a preview), with this content type.</summary>
+    string PresignPut(string key, string contentType, TimeSpan ttl);
+
+    /// <summary>A presigned GET with no download headers: the object shows inline, with its stored content type.</summary>
+    string PresignInline(string key, DateTimeOffset expires);
     Task DeleteAsync(IEnumerable<string> keys, CancellationToken ct);
 }

@@ -142,6 +142,27 @@ public sealed class S3FileStorage : IFileStorage
             },
         });
 
+    public string PresignPut(string key, string contentType, TimeSpan ttl) =>
+        _signer.GetPreSignedURL(new GetPreSignedUrlRequest
+        {
+            BucketName = _o.Bucket,
+            Key = key,
+            Verb = HttpVerb.PUT,
+            ContentType = contentType,
+            Protocol = _signProtocol,
+            Expires = DateTime.UtcNow.Add(ttl),
+        });
+
+    public string PresignInline(string key, DateTimeOffset expires) =>
+        _signer.GetPreSignedURL(new GetPreSignedUrlRequest
+        {
+            BucketName = _o.Bucket,
+            Key = key,
+            Verb = HttpVerb.GET,
+            Protocol = _signProtocol,
+            Expires = expires.UtcDateTime,
+        });
+
     public async Task DeleteAsync(IEnumerable<string> keys, CancellationToken ct)
     {
         var list = keys.Select(k => new KeyVersion { Key = k }).ToList();

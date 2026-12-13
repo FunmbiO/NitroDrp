@@ -35,4 +35,7 @@ public sealed class ShareFile
     public required string StorageKey { get; init; }
     public string? UploadId { get; set; }
     public FileStatus Status { get; set; } = FileStatus.Uploading;
+
+    /// <summary>A small and a screen-sized JPEG preview were uploaded next to the file (see PreviewKey).</summary>
+    public bool HasPreview { get; set; }
 }

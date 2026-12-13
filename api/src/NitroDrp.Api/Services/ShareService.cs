@@ -14,6 +14,8 @@ public sealed class ShareService(
     private const int MaxS3Parts = 10_000;
     private const int MaxPartsPerPresign = 100;
     private const int MaxDownloadLimit = 10_000;
+    private const int StorageParallelism = 16;
+    private const long MaxThumbBytes = 512 * 1024, MaxViewBytes = 4 * 1024 * 1024;
     private readonly NitroDrpOptions _o = options.Value;
     private readonly INotifier _notify = notifier ?? new NoNotifier();
 
@@ -86,8 +88,9 @@ public sealed class ShareService(
             Files = files,
         };
 
-        foreach (var f in files)
-            f.UploadId = await storage.BeginMultipartAsync(f.StorageKey, f.ContentType, ct);
+        // One multipart upload per file, started side by side: hundreds of photos shouldn't wait on hundreds of round trips.
+        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = StorageParallelism, CancellationToken = ct },
+            async (f, c) => f.UploadId = await storage.BeginMultipartAsync(f.StorageKey, f.ContentType, c));
         await store.CreateAsync(share, ct);
 
         return new CreateShareResponse(
@@ -121,7 +124,7 @@ public sealed class ShareService(
 
     public async Task<PresignResponse> PresignAsync(string token, OwnerAuth owner, string fileId, PresignRequest req, CancellationToken ct)
     {
-        var share = RequireOwner(await store.GetAsync(token, ct), owner);
+        var share = RequireOwner(await store.GetWithFileAsync(token, fileId, ct), owner);
         var file = RequireFile(share, fileId);
         if (share.Status != ShareStatus.Pending || file.Status != FileStatus.Uploading || file.UploadId is null)
             throw ServiceException.Conflict("not_uploading", "This file is no longer accepting uploads.");
@@ -136,7 +139,7 @@ public sealed class ShareService(
 
     public async Task CompleteFileAsync(string token, OwnerAuth owner, string fileId, CompleteFileRequest req, CancellationToken ct)
     {
-        var share = RequireOwner(await store.GetAsync(token, ct), owner);
+        var share = RequireOwner(await store.GetWithFileAsync(token, fileId, ct), owner);
         var file = RequireFile(share, fileId);
         if (file.Status == FileStatus.Complete) return; // idempotent retry
         if (share.Status != ShareStatus.Pending || file.UploadId is null)
@@ -164,12 +167,12 @@ public sealed class ShareService(
         if (share.Files.Any(f => f.Status != FileStatus.Complete))
             throw ServiceException.Conflict("incomplete", "Some files haven't finished uploading.");
 
-        foreach (var f in share.Files)
-        {
-            var size = await storage.GetObjectSizeAsync(f.StorageKey, ct);
-            if (size != f.Size)
-                throw ServiceException.Conflict("size_mismatch", $"'{f.Name}' arrived with the wrong size.");
-        }
+        // Every file must be in storage at exactly the size the sender declared. Checked side by side.
+        var wrong = new System.Collections.Concurrent.ConcurrentBag<ShareFile>();
+        await Parallel.ForEachAsync(share.Files, new ParallelOptions { MaxDegreeOfParallelism = StorageParallelism, CancellationToken = ct },
+            async (f, c) => { if (await storage.GetObjectSizeAsync(f.StorageKey, c) != f.Size) wrong.Add(f); });
+        if (wrong.OrderBy(f => f.Order).FirstOrDefault() is { } bad)
+            throw ServiceException.Conflict("size_mismatch", $"'{bad.Name}' arrived with the wrong size.");
         await store.ActivateAsync(token, ct);
         await store.PutSummaryAsync(Summarize(share), ct);
     }
@@ -177,6 +180,43 @@ public sealed class ShareService(
     /// <summary>Public metadata. For password-protected links the file list stays hidden until unlocked.</summary>
     public async Task<ShareView> GetViewAsync(string token, CancellationToken ct) =>
         ToView(await LoadActiveAsync(token, ct), unlocked: false);
+
+    /// <summary>
+    /// The owner's browser makes a small and a screen-sized JPEG of each photo or video and uploads them here, so the
+    /// recipient sees thumbnails without downloading originals. Allowed while uploading and after the link is live.
+    /// </summary>
+    public async Task<PreviewUploadResponse> BeginPreviewAsync(string token, OwnerAuth owner, string fileId, CancellationToken ct)
+    {
+        var share = RequireOwner(await store.GetWithFileAsync(token, fileId, ct), owner);
+        var file = RequireFile(share, fileId);
+        if (clock.GetUtcNow() >= share.ExpiresAt) throw ServiceException.Gone("expired", "This link has expired.");
+        if (!MediaKinds.HasVisual(file.Name)) throw ServiceException.BadRequest("no_preview", "Only photos and videos get previews.");
+        var ttl = TimeSpan.FromMinutes(30);
+        return new PreviewUploadResponse(
+            storage.PresignPut(PreviewKey(file, "t"), "image/jpeg", ttl),
+            storage.PresignPut(PreviewKey(file, "v"), "image/jpeg", ttl));
+    }
+
+    /// <summary>Checks both previews arrived and are small (they are only pictures of the file), then shows them.</summary>
+    public async Task CompletePreviewAsync(string token, OwnerAuth owner, string fileId, CancellationToken ct)
+    {
+        var share = RequireOwner(await store.GetWithFileAsync(token, fileId, ct), owner);
+        var file = RequireFile(share, fileId);
+        if (file.HasPreview) return;
+        var thumbKey = PreviewKey(file, "t");
+        var viewKey = PreviewKey(file, "v");
+        var sizes = await Task.WhenAll(storage.GetObjectSizeAsync(thumbKey, ct), storage.GetObjectSizeAsync(viewKey, ct));
+        if (sizes[0] is not (> 0 and <= MaxThumbBytes) || sizes[1] is not (> 0 and <= MaxViewBytes))
+        {
+            await storage.DeleteAsync([thumbKey, viewKey], ct);
+            throw ServiceException.BadRequest("bad_preview", "That preview is missing or too large.");
+        }
+        file.HasPreview = true;
+        await store.UpdateFileAsync(token, file, ct);
+    }
+
+    /// <summary>Previews sit in a "p" folder beside the files, under the same expiry prefix, so they expire with the link.</summary>
+    public static string PreviewKey(ShareFile f, string size) => $"{f.StorageKey[..f.StorageKey.LastIndexOf('/')]}/p/{f.Id}.{size}.jpg";
 
     public async Task<ShareView> UnlockAsync(string token, string? password, CancellationToken ct)
     {
@@ -199,7 +239,7 @@ public sealed class ShareService(
             throw ServiceException.Gone("limit_reached", "This link has reached its download limit.");
         NotifyDownload(share, countBefore);
 
-        var ttl = TimeSpan.FromMinutes(_o.S3.DownloadUrlMinutes);
+        var ttl = LinkTtl(share);
         return new DownloadResponse(targets
             .Select(f => new DownloadLink(f.Id, f.Name, f.Size, links.Sign(f.StorageKey, f.Name, ttl)))
             .ToList());
@@ -214,7 +254,7 @@ public sealed class ShareService(
         if (!await store.TryRegisterDownloadAsync(token, clock.GetUtcNow(), ct))
             throw ServiceException.Gone("limit_reached", "This link has reached its download limit.");
         NotifyDownload(share, countBefore);
-        return new ZipLinkResponse(zipLinks.Create(token, TimeSpan.FromMinutes(_o.S3.DownloadUrlMinutes)));
+        return new ZipLinkResponse(zipLinks.Create(token, LinkTtl(share)));
     }
 
     /// <summary>
@@ -330,7 +370,8 @@ public sealed class ShareService(
         foreach (var f in share.Files.Where(f => f is { Status: FileStatus.Uploading, UploadId: not null }))
             await storage.AbortMultipartAsync(f.StorageKey, f.UploadId!, ct);
         var done = share.Files.Where(f => f.Status == FileStatus.Complete).Select(f => f.StorageKey).ToList();
-        await storage.DeleteAsync(done, ct);
+        var previews = share.Files.Where(f => MediaKinds.HasVisual(f.Name)).SelectMany(f => new[] { PreviewKey(f, "t"), PreviewKey(f, "v") });
+        await storage.DeleteAsync(done.Concat(previews), ct);
         await store.DeleteAsync(token, ct);
         await store.RemoveSummaryAsync(Summarize(share), ct);
         if (done.Count > 0) await InvalidateEdgeAsync(done, ct);
@@ -352,6 +393,14 @@ public sealed class ShareService(
     /// <summary>One wildcard per share folder ("d7/token/abc" -> "/d7/token/*"), so a delete costs a single invalidation path.</summary>
     public static IReadOnlyCollection<string> EdgePaths(IEnumerable<string> storageKeys) =>
         storageKeys.Select(k => "/" + k[..k.LastIndexOf('/')] + "/*").Distinct().ToList();
+
+    /// <summary>How long a download URL lives: the configured minutes, but never past the link's own expiry.</summary>
+    private TimeSpan LinkTtl(Share share)
+    {
+        var left = share.ExpiresAt - clock.GetUtcNow();
+        var ttl = TimeSpan.FromMinutes(_o.S3.DownloadUrlMinutes);
+        return left < ttl ? (left > TimeSpan.FromSeconds(30) ? left : TimeSpan.FromSeconds(30)) : ttl;
+    }
 
     public static int PartCount(long size, int partSize) => (int)((size + partSize - 1) / partSize);
 
@@ -399,14 +448,28 @@ public sealed class ShareService(
         share.Files.FirstOrDefault(f => f.Id == fileId)
         ?? throw ServiceException.NotFound("file_not_found", "That file isn't part of this link.");
 
-    private static ShareView ToView(Share s, bool unlocked)
+    private ShareView ToView(Share s, bool unlocked)
     {
         var showFiles = s.PasswordHash is null || unlocked;
+        IReadOnlyList<ShareFileView>? files = null;
+        if (showFiles)
+        {
+            // Preview URLs are stable for about an hour (so the browser and the CDN can reuse them), never past expiry.
+            var now = clock.GetUtcNow();
+            var bucket = DateTimeOffset.FromUnixTimeSeconds((now.ToUnixTimeSeconds() / 3600 + 2) * 3600);
+            var expires = bucket < s.ExpiresAt ? bucket : s.ExpiresAt;
+            var first = s.Files.FirstOrDefault();
+            var sign = first is null ? null : links.InlineSigner(first.StorageKey[..first.StorageKey.LastIndexOf('/')] + "/p/", expires);
+            files = s.Files.OrderBy(f => f.Order).Select(f => new ShareFileView(
+                f.Id, f.Name, f.Size, MediaKinds.Of(f.Name),
+                f.HasPreview ? sign!(PreviewKey(f, "t")) : null,
+                f.HasPreview ? sign!(PreviewKey(f, "v")) : null,
+                s.DownloadLimit == 0 && MediaKinds.CanStream(f.Name, f.ContentType) ? links.SignInline(f.StorageKey, expires) : null)).ToList();
+        }
         return new ShareView(
             s.Token, s.SenderName, s.ExpiresAt, s.PasswordHash is not null,
             s.DownloadLimit > 0 ? Math.Max(0, s.DownloadLimit - s.DownloadCount) : null,
-            s.Files.Sum(f => f.Size), s.Files.Count,
-            showFiles ? s.Files.OrderBy(f => f.Order).Select(f => new ShareFileView(f.Id, f.Name, f.Size)).ToList() : null);
+            s.Files.Sum(f => f.Size), s.Files.Count, files);
     }
 
     private static string NormalizeContentType(string? ct) =>

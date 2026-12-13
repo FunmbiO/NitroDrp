@@ -20,6 +20,11 @@ public sealed class InMemoryShareStore : IShareStore
 
     public Task CreateAsync(Share share, CancellationToken ct) { lock (_gate) Shares.Add(share.Token, share); return Task.CompletedTask; }
     public Task<Share?> GetAsync(string token, CancellationToken ct) { lock (_gate) return Task.FromResult(Shares.GetValueOrDefault(token)); }
+    public Task<Share?> GetWithFileAsync(string token, string fileId, CancellationToken ct)
+    {
+        // Hands back the live share (as GetAsync does): the service only looks at the one file.
+        lock (_gate) return Task.FromResult(Shares.GetValueOrDefault(token));
+    }
     public Task UpdateFileAsync(string token, ShareFile file, CancellationToken ct) => Task.CompletedTask; // objects are shared by reference
     public Task ActivateAsync(string token, CancellationToken ct) { lock (_gate) Shares[token].Status = ShareStatus.Active; return Task.CompletedTask; }
 
@@ -61,7 +66,7 @@ public sealed class FakeStorage : IFileStorage
 
     public Task<string> BeginMultipartAsync(string key, string contentType, CancellationToken ct)
     {
-        OpenUploads.Add(key);
+        lock (OpenUploads) OpenUploads.Add(key);
         return Task.FromResult("upload-" + key);
     }
 
@@ -82,14 +87,16 @@ public sealed class FakeStorage : IFileStorage
         Task.FromResult<IReadOnlyList<StoredPart>?>(OpenUploads.Contains(key) ? Parts.GetValueOrDefault(key, []) : null);
 
     public Task AbortMultipartAsync(string key, string uploadId, CancellationToken ct) { OpenUploads.Remove(key); return Task.CompletedTask; }
-    public Task<long?> GetObjectSizeAsync(string key, CancellationToken ct) => Task.FromResult(Objects.TryGetValue(key, out var s) ? (long?)s : null);
+    public Task<long?> GetObjectSizeAsync(string key, CancellationToken ct) { lock (Objects) return Task.FromResult(Objects.TryGetValue(key, out var s) ? (long?)s : null); }
     /// <summary>Content a test wants an object to have; falls back to zero bytes of the stored size.</summary>
     public Dictionary<string, byte[]> Content { get; } = [];
 
     public Task<Stream> OpenReadAsync(string key, CancellationToken ct) =>
         Task.FromResult<Stream>(new MemoryStream(Content.TryGetValue(key, out var c) ? c : new byte[Math.Max(0, Objects.GetValueOrDefault(key))]));
 
-    public string PresignDownload(string key, string fileName, TimeSpan ttl) => $"https://fake/{key}?dl={Uri.EscapeDataString(fileName)}";
+    public string PresignDownload(string key, string fileName, TimeSpan ttl) => $"https://fake/{key}?dl={Uri.EscapeDataString(fileName)}&ttl={(int)ttl.TotalSeconds}";
+    public string PresignPut(string key, string contentType, TimeSpan ttl) => $"https://fake/{key}?put={Uri.EscapeDataString(contentType)}";
+    public string PresignInline(string key, DateTimeOffset expires) => $"https://fake/{key}?inline={expires.ToUnixTimeSeconds()}";
     public Task DeleteAsync(IEnumerable<string> keys, CancellationToken ct) { foreach (var k in keys) Objects.Remove(k); return Task.CompletedTask; }
 }
 

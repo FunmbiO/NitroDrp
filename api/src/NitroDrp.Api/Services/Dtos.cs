@@ -17,7 +17,12 @@ public sealed record CompleteFileRequest(List<UploadedPart> Parts);
 public sealed record PasswordRequest(string? Password);
 public sealed record DownloadRequest(string? Password, string? FileId);
 
-public sealed record ShareFileView(string Id, string Name, long Size);
+/// <param name="Kind">photo, raw, video or file (see MediaKinds).</param>
+/// <param name="Thumb">A small JPEG preview, when the sender's browser made one.</param>
+/// <param name="View">A screen-sized JPEG preview, for the full-screen viewer.</param>
+/// <param name="Stream">The original video, for playing in the page (never for links with a download limit).</param>
+public sealed record ShareFileView(string Id, string Name, long Size, string Kind = "file", string? Thumb = null, string? View = null, string? Stream = null);
+public sealed record PreviewUploadResponse(string ThumbUrl, string ViewUrl);
 public sealed record ShareView(
     string Token,
     string SenderName,

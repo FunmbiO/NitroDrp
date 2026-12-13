@@ -64,6 +64,16 @@ public static class ShareEndpoints
             return Results.NoContent();
         }).RequireRateLimiting("upload");
 
+        // Thumbnails the sender's browser made: where to put them, then "they're there".
+        shares.MapPost("/{token}/files/{fileId}/preview", async (string token, string fileId, HttpRequest http, Sessions sessions, ShareService svc, CancellationToken ct) =>
+            Results.Ok(await svc.BeginPreviewAsync(token, await OwnerAsync(http, sessions, ct), fileId, ct))).RequireRateLimiting("upload");
+
+        shares.MapPost("/{token}/files/{fileId}/preview/complete", async (string token, string fileId, HttpRequest http, Sessions sessions, ShareService svc, CancellationToken ct) =>
+        {
+            await svc.CompletePreviewAsync(token, await OwnerAsync(http, sessions, ct), fileId, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("upload");
+
         // Optional: email the link. Owner-only, only once the link is live, and capped per link.
         shares.MapPost("/{token}/email", async (
             string token, [FromBody] EmailShareRequest body, HttpRequest http, Sessions sessions, ShareService svc, CancellationToken ct) =>
