@@ -4,6 +4,7 @@ import { useEmbedAutoHeight } from '../lib/embed'
 import { useOnline } from '../lib/online'
 import { useAuth } from '../lib/auth'
 import { Footer } from './Footer'
+import { TransferPanel } from './TransferPanel'
 import { useUnread } from '../lib/unread'
 import { BellIcon, LogoMark } from './Icons'
 
@@ -43,7 +44,7 @@ export function Layout() {
               {signedIn && (
                 <Link to="/notifications" className="nav-link bell" aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}>
                   <BellIcon />
-                  {unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+                  {unread > 0 && <span className="bell-count" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
                 </Link>
               )}
               {signedIn && status?.passkeysEnabled && (
@@ -57,6 +58,7 @@ export function Layout() {
       )}
       <Outlet />
       <Footer />
+      {!EMBED && <TransferPanel />}
     </>
   )
 }
