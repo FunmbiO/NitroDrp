@@ -2,7 +2,8 @@
 // without a connection: it keeps a copy of the app's own files, and nothing else.
 //
 // It NEVER touches /api/ (links, passwords, upload plans), storage or download URLs, or any other site's
-// requests. Those always go straight to the network, so nothing private is ever stored by the app.
+// requests. Those always go straight to the network, so nothing private is ever stored by the app, and downloads,
+// range requests and uploads are never slowed or buffered by it.
 //
 // It also shows push notifications (see docs/NOTIFICATIONS.md). A push carries only a short, generic message that
 // the server wrote: no file names, no addresses. Tapping one opens the app's notifications page.
@@ -30,6 +31,10 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim()),
   )
 })
+
+// Each release adds new file names; the oldest are let go so the saved copy stays small.
+const MAX_ASSETS = 120
+const trim = (cache) => cache.keys().then((keys) => Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((k) => cache.delete(k))))
 
 const isOwnAsset = (url) => url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname === '/favicon.svg'
 
@@ -66,7 +71,7 @@ self.addEventListener('fetch', (event) => {
           fetch(req).then((res) => {
             if (res.ok) {
               const copy = res.clone()
-              event.waitUntil(caches.open(ASSETS).then((c) => c.put(req, copy)))
+              event.waitUntil(caches.open(ASSETS).then((c) => c.put(req, copy).then(() => trim(c))))
             }
             return res
           }),

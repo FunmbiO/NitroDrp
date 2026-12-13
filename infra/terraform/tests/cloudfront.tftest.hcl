@@ -27,6 +27,11 @@ run "s3_only_creates_no_cloudfront" {
   }
 
   assert {
+    condition     = length(aws_cloudfront_response_headers_policy.downloads) == 0
+    error_message = "S3-only mode needs no CloudFront CORS policy (the bucket's own CORS rules cover it)."
+  }
+
+  assert {
     condition     = length(aws_s3_bucket_policy.cloudfront_read) == 0
     error_message = "Without CloudFront the bucket needs no CloudFront read policy."
   }
@@ -67,6 +72,16 @@ run "cloudfront_mode_creates_the_distribution" {
   assert {
     condition     = aws_cloudfront_distribution.downloads[0].price_class == "PriceClass_100"
     error_message = "The cheapest price class should be the default."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_response_headers_policy.downloads[0].cors_config[0].access_control_allow_origins[0].items) == "https://drop.example.com"
+    error_message = "Only the site's own origin may read files from the CDN in the page."
+  }
+
+  assert {
+    condition     = contains(aws_cloudfront_distribution.downloads[0].default_cache_behavior[0].allowed_methods, "OPTIONS")
+    error_message = "The CDN must answer CORS preflight requests (Range downloads need them)."
   }
 }
 

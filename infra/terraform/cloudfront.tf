@@ -95,6 +95,34 @@ resource "aws_cloudfront_cache_policy" "downloads" {
   }
 }
 
+# Lets the app's own pages read files from the CDN (not just hand them to the browser), so downloads can show real
+# progress, resume after a dropped connection, and go to a phone's share sheet ("Save to Photos"). Only the site's
+# own origins, only reads. The signed URL is still what grants access to a file.
+resource "aws_cloudfront_response_headers_policy" "downloads" {
+  count = local.cloudfront
+
+  name = "${var.table_name}-downloads-cors"
+
+  cors_config {
+    access_control_allow_credentials = false
+    origin_override                  = true
+    access_control_max_age_sec       = 3600
+
+    access_control_allow_headers {
+      items = ["Range"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "HEAD", "OPTIONS"]
+    }
+    access_control_allow_origins {
+      items = var.allowed_origins
+    }
+    access_control_expose_headers {
+      items = ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"]
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "downloads" {
   count = local.cloudfront
 
@@ -110,13 +138,14 @@ resource "aws_cloudfront_distribution" "downloads" {
   }
 
   default_cache_behavior {
-    target_origin_id       = "files"
-    viewer_protocol_policy = "https-only"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = aws_cloudfront_cache_policy.downloads[0].id
-    trusted_key_groups     = [aws_cloudfront_key_group.downloads[0].id]
-    compress               = false
+    target_origin_id           = "files"
+    viewer_protocol_policy     = "https-only"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = aws_cloudfront_cache_policy.downloads[0].id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.downloads[0].id
+    trusted_key_groups         = [aws_cloudfront_key_group.downloads[0].id]
+    compress                   = false
   }
 
   restrictions {
