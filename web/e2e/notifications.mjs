@@ -27,7 +27,7 @@ const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.on('console', (m) => m.type() === 'error' && !/fonts|favicon|Failed to load resource/.test(m.text()) && errors.push(m.text()))
 
-const badge = async () => ((await page.locator('.bell .badge').count()) ? (await page.locator('.bell .badge').textContent()).trim() : '')
+const badge = async () => ((await page.locator('.bell .bell-count').count()) ? (await page.locator('.bell .bell-count').textContent()).trim() : '')
 
 try {
   await page.goto(`${BASE}/`)
@@ -38,7 +38,7 @@ try {
   await page.waitForSelector('.note-row')
   ok((await page.locator('.note-row').count()) === 2, 'the notifications page lists them')
   ok((await page.locator('.note-row.unread').count()) === 2, 'both are highlighted as new on this visit')
-  await page.waitForFunction(() => !document.querySelector('.bell .badge'))
+  await page.waitForFunction(() => !document.querySelector('.bell .bell-count'))
   ok((await badge()) === '', 'opening the page marks them read: the badge is gone')
   ok(!(await page.textContent('main')).match(/\.(pdf|zip|mp4)/), 'no file names appear on the page')
   if (SHOT) await page.screenshot({ path: join(SHOT, 'notifications-desktop.png') })

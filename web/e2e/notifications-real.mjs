@@ -63,7 +63,7 @@ try {
   await A.page.click('button:has-text("Set up this device")')
   await A.page.waitForSelector('text=Create link', { timeout: 15_000 })
   ok(await A.page.locator('a.bell').isVisible(), 'a signed-in device has the bell in the header')
-  ok((await A.page.locator('a.bell .badge').count()) === 0, 'nothing is unread yet, so there is no badge')
+  ok((await A.page.locator('a.bell .bell-count').count()) === 0, 'nothing is unread yet, so there is no badge')
 
   // ---- the API is private ----
   const stranger = await browser.newContext({ extraHTTPHeaders: { 'X-Client-IP': '10.40.9.9' } })
@@ -93,14 +93,14 @@ try {
 
   // ---- the page ----
   await A.page.goto(`${BASE}/`)
-  await A.page.waitForSelector('a.bell .badge')
-  ok((await A.page.textContent('a.bell .badge')).trim() === '2', 'the bell shows 2 unread')
+  await A.page.waitForSelector('a.bell .bell-count')
+  ok((await A.page.textContent('a.bell .bell-count')).trim() === '2', 'the bell shows 2 unread')
   await A.page.click('a.bell')
   await A.page.waitForSelector('.note-row')
   const text = await A.page.textContent('main')
   ok(text.includes('Link downloaded') && text.includes('Download limit reached'), 'the page lists both')
   ok(!text.includes('secret-name') && !text.includes(token), 'neither the file name nor the link appears')
-  await A.page.waitForFunction(() => !document.querySelector('a.bell .badge'))
+  await A.page.waitForFunction(() => !document.querySelector('a.bell .bell-count'))
   ok(true, 'opening the page clears the badge')
   ok((await (await A.context.request.get(`${BASE}/api/notifications/unread`)).json()).unread === 0, 'and the server agrees')
 
