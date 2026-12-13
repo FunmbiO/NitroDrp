@@ -13,6 +13,8 @@ export interface PartUploadDeps {
   alreadyUploaded?: UploadedPart[]
   signal?: AbortSignal
   concurrency?: number
+  /** Shared across every file of an upload: bounds the parts in flight overall, not just within this file. */
+  limiter?: import('./limit').Limiter
   maxAttempts?: number
   sleep?: (ms: number) => Promise<void>
 }
@@ -49,16 +51,19 @@ export async function uploadParts(
     for (let attempt = 1; ; attempt++) {
       signal?.throwIfAborted()
       try {
-        const url = await deps.presign(n)
-        const eTag = await deps.putPart(
-          url,
-          body,
-          (l) => {
-            loaded[n - 1] = l
-            report()
-          },
-          signal,
-        )
+        const send = async () => {
+          const url = await deps.presign(n)
+          return deps.putPart(
+            url,
+            body,
+            (l) => {
+              loaded[n - 1] = l
+              report()
+            },
+            signal,
+          )
+        }
+        const eTag = await (deps.limiter ? deps.limiter.run(send) : send())
         loaded[n - 1] = body.size
         report()
         results.push({ partNumber: n, eTag })
