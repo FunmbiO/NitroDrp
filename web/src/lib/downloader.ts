@@ -2,8 +2,10 @@
  * How each download runs, chosen by what this browser can really do:
  *
  *  - Chrome/Edge on a computer: straight to a file on disk, with real progress, any size, resuming after a drop.
- *  - Phones and other browsers: into the page with real progress (files up to a size the device can hold), then one
- *    tap saves it (phones need that tap, and the share sheet it opens is where "Save to Photos" lives).
+ *  - Android and other browsers: into the page with real progress (files up to a size the device can hold), then
+ *    saved (on a phone with one tap, which phones require).
+ *  - iPhone/iPad: Safari's own download, which handles big files reliably; "Save to Photos" downloads in the page
+ *    and opens the share sheet, the only way a web page can reach the photo library.
  *  - Anything bigger, or storage that won't let a page read it: the browser's own downloads take over. The page
  *    says so plainly rather than drawing a progress bar it can't measure.
  */
@@ -140,7 +142,9 @@ export function downloadOne(target: Target, getLink: () => Promise<Link>, kind: 
         transfers.update(id, { state: 'completed', bytes: done?.total ?? done?.bytes ?? 0, speed: null, eta: null, cancel: undefined, message: 'Saved where you chose.' })
         return
       }
-      if (!size || size > memoryLimit()) return handOff(id, link.url, target.name)
+      // iPhone and iPad: Safari's own download (confirmed to work for big zips on real devices) rather than an
+      // in-page copy held in memory. "Save to Photos" is the in-page path there, because it needs the share sheet.
+      if (ios || !size || size > memoryLimit()) return handOff(id, link.url, target.name)
       const mem = memorySink()
       try {
         await fetchInto(link.url, mem.sink, { signal: ctl.signal, total: exact, onTotal: (n) => (report = progressReporter(id, n)), onBytes: (b) => report(b), onRetry: () => transfers.update(id, { state: 'retrying' }) })
@@ -292,7 +296,7 @@ export function saveToPhotos(targets: Target[], getLinks: () => Promise<Link[]>)
 /** The whole link as one zip, streamed by the server. To disk with progress where possible, otherwise the browser's own download. */
 export function downloadZip(fileName: string, totalHint: number, getUrl: () => Promise<string>) {
   // The zip is a little bigger than its files (headers); the server's Content-Length gives the exact size.
-  if (canSaveToDisk() || totalHint <= memoryLimit())
+  if (!ios && (canSaveToDisk() || totalHint <= memoryLimit()))
     return downloadOne({ id: 'zip', name: fileName, size: totalHint }, async () => ({ id: 'zip', name: fileName, size: 0, url: await getUrl() }), 'zip')
   const id = newTransferId()
   transfers.add({ id, kind: 'zip', title: fileName, state: 'preparing', total: null, message: 'Preparing the zip…' })

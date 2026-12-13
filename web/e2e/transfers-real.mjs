@@ -204,10 +204,24 @@ try {
   const batch = (await mp.evaluate(() => window.__shared)).slice(1)
   ok(batch.length === 3 && batch.every((f) => files[f.name] === f.sha) && batch.some((f) => f.type === 'video/mp4'), 'three chosen (two photos and the video) go to the sheet together, each the original')
 
-  // a document on a phone: downloaded in the page with progress, then saved with a tap
+  // a document on an iPhone: Safari's own download takes it (reliable for big files), and the page says where to look
   await mp.click('button[aria-label="Download Contract.pdf"]')
-  await mp.waitForSelector('.xfer-ready button:has-text("Save")', { timeout: 20_000 })
-  ok(true, 'a document downloads in the page on a phone, then waits for a tap to save')
+  await mp.waitForSelector('.xfer-handed-off', { timeout: 20_000 })
+  ok((await mp.textContent('.xfer-handed-off')).includes("Safari's address bar"), 'on an iPhone a document goes to Safari\'s downloads, and the page says where to find it')
+
+  // the same on Android: downloaded in the page with progress, then one tap saves it
+  const android = await browser.newContext({ ...devices['Pixel 7'] })
+  const ap = await android.newPage()
+  watch(ap)
+  await ap.goto(`${BASE}/d/${token}?splash=0`)
+  await ap.waitForSelector('button[aria-label="Download Contract.pdf"]')
+  await ap.click('button[aria-label="Download Contract.pdf"]')
+  await ap.waitForSelector('.xfer-ready button:has-text("Save")', { timeout: 20_000 })
+  const [doc] = await Promise.all([ap.waitForEvent('download'), ap.click('.xfer-ready button:has-text("Save")')])
+  const docPath = join(dir, 'got-contract.pdf')
+  await doc.saveAs(docPath)
+  ok(sha(readFileSync(docPath)) === files['Contract.pdf'], 'on Android a document downloads in the page, then one tap saves it, byte for byte')
+
   ok(errors.length === 0, `no errors in any page${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   ok(false, `unexpected error: ${err.message}`)
