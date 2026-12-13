@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { createLimiter, mapLimit } from '../lib/limit'
+import { createMeter, formatEta, formatSpeed } from '../lib/meter'
+import { kindOf } from '../lib/media'
+import { queuePreviews } from '../lib/previewQueue'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError, type AppConfig, type EmailResponse } from '../lib/api'
 import { EmailFields, draftProblem, emptyDraft, recipientsOf, type EmailDraft } from '../components/EmailFields'
@@ -13,7 +17,7 @@ import { HeroScene } from '../loader/HeroScene'
 import { EMBED } from '../lib/config'
 import { putPart } from '../lib/transport'
 import { uploadParts, type UploadedPart } from '../lib/upload'
-import { CheckIcon, CloseIcon, FileIcon, UploadIcon } from '../components/Icons'
+import { CheckIcon, CloseIcon, FileIcon, FolderIcon, PhotoIcon, UploadIcon, VideoIcon } from '../components/Icons'
 
 interface Item {
   file: File
@@ -30,6 +34,21 @@ interface FilePlan {
   parts: UploadedPart[]
 }
 
+/** Parts in flight across the whole upload: about what a browser allows per storage host. */
+const PARTS_IN_FLIGHT = 6
+/** Files started side by side: small photos finish in one part, so this is what keeps a batch moving. */
+const FILES_IN_FLIGHT = 6
+
+/** Touch screens get "choose" wording; dragging files is a desktop thing. */
+const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+/** Picking a whole folder: desktop browsers. */
+const FOLDERS = typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input') && !TOUCH
+
+const KindIcon = ({ name }: { name: string }) => {
+  const k = kindOf(name)
+  return k === 'photo' || k === 'raw' ? <PhotoIcon /> : k === 'video' ? <VideoIcon /> : <FileIcon />
+}
+
 const EXPIRY = [
   { days: 1, label: '1 day' },
   { days: 7, label: '7 days' },
@@ -39,7 +58,11 @@ const EXPIRY = [
 export function UploadPage() {
   const nav = useNavigate()
   const input = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [stats, setStats] = useState<{ bytes: number; speed: number | null; eta: number | null; filesDone: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
+  const cancelled = useRef(false)
   const [items, setItems] = useState<Item[]>([])
   const [over, setOver] = useState(false)
   const [days, setDays] = useState(7)
@@ -62,6 +85,24 @@ export function UploadPage() {
     api.getConfig().then(setConfig, () => setConfig(null))
   }, [])
   const [pwTouched, setPwTouched] = useState(false)
+
+  // While uploading: ask before the tab is closed, and keep a phone's screen awake (a locked phone suspends the page).
+  useEffect(() => {
+    if (!busy) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener('beforeunload', warn)
+    let lock: { release(): Promise<void> } | null = null
+    const wake = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock
+    const take = () => void wake?.request('screen').then((l) => (lock = l), () => {})
+    take()
+    const again = () => document.visibilityState === 'visible' && take() // the lock lapses when the page is hidden
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      removeEventListener('beforeunload', warn)
+      document.removeEventListener('visibilitychange', again)
+      void lock?.release().catch(() => {})
+    }
+  }, [busy])
   const limitCheck = checkDownloadLimit(limit)
   const pwError = usePw ? checkPassword(password, pwTouched || password.length > 0) : ''
   const fileChecks = checkFiles(items.map((i) => ({ name: i.file.name, size: i.file.size })), config?.limits)
@@ -98,6 +139,7 @@ export function UploadPage() {
     setBusy(true)
     const ctl = new AbortController()
     abort.current = ctl
+    cancelled.current = false
     try {
       const key = apiKey.trim()
       if (!DEMO && !signedIn) setApiKey(key) // signed in: the passkey session replaces the key
@@ -153,23 +195,55 @@ export function UploadPage() {
       }
 
       if (!finalized) {
-        for (const [index, plan] of plans.entries()) {
+        const limiter = createLimiter(PARTS_IN_FLIGHT)
+        const meter = createMeter()
+        const sent = items.map((it, i) => (plans[i].complete ? it.file.size : 0))
+        let filesDone = plans.filter((p) => p.complete).length
+        const totalBytes = items.reduce((a, i) => a + i.file.size, 0)
+        // Progress is pushed to the screen a few times a second, not on every network event.
+        let queued = false
+        const show = () => {
+          if (queued) return
+          queued = true
+          requestAnimationFrame(() => {
+            queued = false
+            const bytes = sent.reduce((a, b) => a + b, 0)
+            meter.sample(bytes)
+            setStats({ bytes, speed: meter.speed, eta: meter.eta(totalBytes), filesDone })
+            setItems((cur) => cur.map((it, i) => (it.uploaded === sent[i] ? it : { ...it, uploaded: sent[i] })))
+          })
+        }
+        show()
+        await mapLimit(plans, FILES_IN_FLIGHT, async (plan, index) => {
           if (plan.complete) {
             patch(index, { uploaded: plan.size, done: true })
-            continue
+            return
           }
           const parts = await uploadParts(items[index].file, partSize, plan.partCount, {
             signal: ctl.signal,
+            limiter,
+            concurrency: PARTS_IN_FLIGHT,
             alreadyUploaded: plan.parts,
             presign: (n) => api.presign(token, plan.id, ownerKey, n),
             putPart,
-            onProgress: (uploaded) => patch(index, { uploaded }),
+            onProgress: (uploaded) => {
+              sent[index] = uploaded
+              show()
+            },
           })
           await api.completeFile(token, plan.id, ownerKey, parts)
+          sent[index] = plan.size
+          filesDone++
           patch(index, { uploaded: plan.size, done: true })
-        }
+          show()
+        }).catch((e) => {
+          ctl.abort(e) // one file failed: stop the others; finished parts stay in storage for Resume upload
+          throw e
+        })
       }
       await api.finalize(token, ownerKey)
+      // Thumbnails for the recipient, made in the background after the link exists. Never holds the link up.
+      queuePreviews(plans.map((p, i) => ({ token, ownerKey, fileId: p.id, file: items[i].file })))
 
       const info = getPending()
       addRecent({
@@ -205,7 +279,8 @@ export function UploadPage() {
       if (delivered > 0 && emailOutcome?.response) await celebrate(delivered, emailOutcome.response.results.length)
       nav(`/created/${token}`, { state: { emailOutcome } })
     } catch (err) {
-      if (ctl.signal.aborted) return // the user cancelled; cancel() already cleaned up
+      if (cancelled.current) return // the user cancelled; cancel() already cleaned up
+      setStats(null)
       // Keep the pending upload: the files are still selected, so the button turns into "Resume upload".
       const base = err instanceof Error ? err.message : 'Upload failed.'
       setError(getPending() ? `${base} Your progress is saved: press Resume upload to continue.` : base)
@@ -216,13 +291,18 @@ export function UploadPage() {
   }
 
   async function cancel() {
+    cancelled.current = true
     abort.current?.abort()
+    setStats(null)
     setBusy(false)
     setItems((cur) => cur.map((i) => ({ ...i, uploaded: 0, done: false })))
     await discardPending()
   }
 
   const canSend = items.length > 0 && !busy && (signedIn || apiKey.trim().length > 0) && (resuming || !usePw || password.length > 0) && !emailProblem && !limitCheck.error && !pwError && !fileProblem
+
+  const pct = stats && total ? Math.min(100, Math.floor((stats.bytes / total) * 100)) : 0
+  const clearAll = () => setItems([])
 
   return (
     <main className="page">
@@ -250,7 +330,7 @@ export function UploadPage() {
             </div>
           )}
           <div
-            className={`drop${over ? ' over' : ''}`}
+            className={`drop${over ? ' over' : ''}${items.length ? ' compact' : ''}`}
             onDragOver={(e) => {
               e.preventDefault()
               setOver(true)
@@ -262,36 +342,48 @@ export function UploadPage() {
               addFiles(e.dataTransfer.files)
             }}
           >
-            <UploadIcon />
-            <div className="title">Drop files here</div>
-            <div className="muted" style={{ fontSize: 15 }}>or pick them from your computer</div>
+            {!items.length && <UploadIcon />}
+            <div className="title">{items.length ? (TOUCH ? 'Add more files' : 'Drop more files here') : TOUCH ? 'Choose what to send' : 'Drop files here'}</div>
+            {!items.length && <div className="muted" style={{ fontSize: 15 }}>{TOUCH ? 'Photos, videos or any other files' : 'or pick them from your computer'}</div>}
             <input ref={input} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-            <button type="button" className="btn outline" disabled={busy} onClick={() => input.current?.click()}>
-              Browse files
-            </button>
+            {FOLDERS && <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: '' }} onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />}
+            <div className="drop-actions">
+              <button type="button" className="btn outline" disabled={busy} onClick={() => input.current?.click()}>
+                {TOUCH ? 'Choose files' : 'Browse files'}
+              </button>
+              {FOLDERS && (
+                <button type="button" className="link-btn icon-link" disabled={busy} onClick={() => folderInput.current?.click()}>
+                  <FolderIcon /> Add a folder
+                </button>
+              )}
+            </div>
           </div>
 
           {items.length > 0 && (
             <div className="card files">
+              <div className="files-head">
+                <span><strong>{items.length} file{items.length === 1 ? '' : 's'}</strong> · {formatBytes(total)}</span>
+                {!busy && items.length > 1 && <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>}
+              </div>
               {items.map((it, i) => {
-                const pct = it.file.size ? Math.round((it.uploaded / it.file.size) * 100) : 0
+                const filePct = it.file.size ? Math.round((it.uploaded / it.file.size) * 100) : 0
                 const active = busy && !it.done && it.uploaded > 0
                 return (
                   <div className="file-row" key={`${it.file.name}-${i}`}>
-                    <FileIcon />
+                    <KindIcon name={it.file.name} />
                     <div className="body">
                       <div className="top">
                         <span className="name">{it.file.name}</span>
                         {it.done ? (
                           <span className="meta done"><CheckIcon />{formatBytes(it.file.size)}</span>
                         ) : (
-                          <span className="meta">{formatBytes(it.file.size)}{active ? ` · ${pct}%` : ''}</span>
+                          <span className="meta">{formatBytes(it.file.size)}{active ? ` · ${filePct}%` : ''}</span>
                         )}
                       </div>
                       {fileChecks.perFile[i] && <span className="field-error" role="alert">{fileChecks.perFile[i]}</span>}
                       {active && (
-                        <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${it.file.name}`}>
-                          <div style={{ width: `${pct}%` }} />
+                        <div className="bar thin" aria-hidden="true">
+                          <div style={{ width: `${filePct}%` }} />
                         </div>
                       )}
                     </div>
@@ -308,8 +400,8 @@ export function UploadPage() {
 
         <form className="card pad side" onSubmit={(e) => { e.preventDefault(); if (canSend) void send() }}>
           <div className="stack" style={{ gap: 10 }}>
-            <div className="group-title">Link expires after</div>
-            <div className="pills">
+            <div className="group-title" id="expiry-label">Link expires after</div>
+            <div className="pills" role="group" aria-labelledby="expiry-label">
               {EXPIRY.map((o) => (
                 <button key={o.days} type="button" className="pill" disabled={locked} aria-pressed={days === o.days} onClick={() => setDays(o.days)}>
                   {o.label}
@@ -318,24 +410,33 @@ export function UploadPage() {
             </div>
           </div>
 
-          <div className="stack" style={{ gap: 10 }}>
-            <label className="check">
-              <input type="checkbox" checked={usePw} disabled={locked} onChange={(e) => setUsePw(e.target.checked)} />
-              <span>Require a password</span>
-            </label>
-            {usePw && (
-              <div className="field">
-                <label htmlFor="pw" className="muted" style={{ fontWeight: 400, fontSize: 14 }}>Password</label>
-                <input id="pw" className="input" type="password" autoComplete="new-password" maxLength={MAX_PASSWORD} aria-invalid={!!pwError} aria-describedby={pwError ? 'pw-err' : undefined} disabled={locked} value={password} onBlur={() => setPwTouched(true)} onChange={(e) => setPassword(e.target.value)} />
-                {pwError && <span id="pw-err" className="field-error" role="alert">{pwError}</span>}
+          <div className="more">
+            <button type="button" className="more-toggle" aria-expanded={moreOpen || usePw || !!limit} aria-controls="more-options" onClick={() => setMoreOpen((o) => !o)}>
+              <span>More options</span>
+              <span className="more-summary">{usePw ? 'Password' : 'No password'} · {limit && !limitCheck.error ? `${limit} download${limit === '1' ? '' : 's'}` : 'Unlimited'}</span>
+            </button>
+            {(moreOpen || usePw || !!limit) && (
+              <div id="more-options" className="stack" style={{ gap: 18, paddingTop: 14 }}>
+                <div className="stack" style={{ gap: 10 }}>
+                  <label className="check">
+                    <input type="checkbox" checked={usePw} disabled={locked} onChange={(e) => setUsePw(e.target.checked)} />
+                    <span>Require a password</span>
+                  </label>
+                  {usePw && (
+                    <div className="field">
+                      <label htmlFor="pw" className="muted" style={{ fontWeight: 400, fontSize: 14 }}>Password</label>
+                      <input id="pw" className="input" type="password" autoComplete="new-password" maxLength={MAX_PASSWORD} aria-invalid={!!pwError} aria-describedby={pwError ? 'pw-err' : undefined} disabled={locked} value={password} onBlur={() => setPwTouched(true)} onChange={(e) => setPassword(e.target.value)} />
+                      {pwError && <span id="pw-err" className="field-error" role="alert">{pwError}</span>}
+                    </div>
+                  )}
+                </div>
+                <div className="field">
+                  <label htmlFor="limit">Download limit</label>
+                  <input id="limit" className="input" type="text" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="Unlimited" aria-invalid={!!limitCheck.error} aria-describedby={limitCheck.error ? 'limit-err' : undefined} disabled={locked} value={limit} onChange={(e) => setLimit(e.target.value)} />
+                  {limitCheck.error && <span id="limit-err" className="field-error" role="alert">{limitCheck.error}</span>}
+                </div>
               </div>
             )}
-          </div>
-
-          <div className="field">
-            <label htmlFor="limit">Download limit</label>
-            <input id="limit" className="input" type="text" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="Unlimited" aria-invalid={!!limitCheck.error} aria-describedby={limitCheck.error ? 'limit-err' : undefined} disabled={locked} value={limit} onChange={(e) => setLimit(e.target.value)} />
-            {limitCheck.error && <span id="limit-err" className="field-error" role="alert">{limitCheck.error}</span>}
           </div>
 
           {config?.emailEnabled && (
@@ -360,18 +461,39 @@ export function UploadPage() {
             </div>
           )}
 
-          {resuming && <p className="hint">Resuming with the settings you chose the first time.</p>}
+          {resuming && !busy && <p className="hint">Resuming with the settings you chose the first time.</p>}
           {error && <p className="error" role="alert">{error}</p>}
+
+          {busy && stats && (
+            <div className="progress-block" aria-live="off">
+              <div className="progress-line">
+                <strong>{stats.filesDone === items.length ? 'Finishing…' : `Uploading ${items.length > 1 ? `${items.length} files` : '1 file'}`}</strong>
+                <span>{pct}%</span>
+              </div>
+              <div className="bar big" role="progressbar" aria-label="Upload progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${pct}% uploaded`}>
+                <div style={{ width: `${pct}%` }} />
+              </div>
+              <div className="progress-meta">
+                {formatBytes(stats.bytes)} of {formatBytes(total)}
+                {items.length > 1 && ` · ${stats.filesDone} of ${items.length} files`}
+                {stats.speed !== null && stats.speed > 0 && ` · ${formatSpeed(stats.speed)}`}
+                {stats.eta !== null && stats.filesDone < items.length && ` · ${formatEta(stats.eta)}`}
+              </div>
+              <p className="hint" style={{ margin: 0 }}>Keep this page open until the link appears.</p>
+            </div>
+          )}
 
           <div className="stack" style={{ paddingTop: 4 }}>
             {busy ? (
-              <button type="button" className="btn big" onClick={cancel}>Cancel upload</button>
+              <button type="button" className="btn big outline" onClick={cancel}>Cancel upload</button>
             ) : (
               <button type="submit" className="btn big" disabled={!canSend}>{resuming ? 'Resume upload' : 'Create link'}</button>
             )}
-            <div className="summary">
-              {items.length} file{items.length === 1 ? '' : 's'} · {formatBytes(total)} total
-            </div>
+            {!busy && (
+              <div className="summary">
+                {items.length} file{items.length === 1 ? '' : 's'} · {formatBytes(total)} total
+              </div>
+            )}
           </div>
         </form>
       </div>

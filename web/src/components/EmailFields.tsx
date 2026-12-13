@@ -101,7 +101,7 @@ export function EmailFields({ draft, onChange, idPrefix, maxPerRequest, disabled
                 }}
               />
               {rows.length > 1 && (
-                <button type="button" className="icon-btn" aria-label={`Remove email address ${i + 1}`} disabled={disabled} onClick={() => set({ recipients: withoutRow(rows, i) })}>
+                <button type="button" className="addr-remove" aria-label={`Remove email address ${i + 1}`} disabled={disabled} onClick={() => set({ recipients: withoutRow(rows, i) })}>
                   <span aria-hidden="true">×</span>
                 </button>
               )}

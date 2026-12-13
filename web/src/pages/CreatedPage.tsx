@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { onPreviewProgress, previewProgress } from '../lib/previewQueue'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, type AppConfig, type EmailResponse, type EmailResult } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -6,7 +7,7 @@ import { EmailFields, draftProblem, emptyDraft, recipientsOf, type EmailDraft } 
 import { EmailSent } from '../celebrate/EmailSent'
 import { formatBytes, formatExpiry } from '../lib/format'
 import { findRecent, removeRecent, type RecentShare } from '../lib/storage'
-import { CheckIcon } from '../components/Icons'
+import { CheckIcon, ShareIcon } from '../components/Icons'
 import { PixelLoader } from '../loader/PixelLoader'
 import { useMinimumLoading } from '../loader/useMinimumLoading'
 
@@ -14,6 +15,8 @@ export function CreatedPage() {
   const { token = '' } = useParams()
   const nav = useNavigate()
   const { signedIn } = useAuth()
+  const previews = useSyncExternalStore(onPreviewProgress, previewProgress)
+  const canShareLink = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const local = findRecent(token)
   // A link made on another device isn't in this browser's storage, but the server knows it.
   const [fetched, setFetched] = useState<RecentShare | null>(null)
@@ -122,6 +125,19 @@ export function CreatedPage() {
           <input id="link" className="input big" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
           <button type="button" className="btn big" style={{ minWidth: 120 }} onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
         </div>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          {canShareLink && (
+            <button type="button" className="btn outline" onClick={() => void navigator.share({ title: 'Files for you', url }).catch(() => {})}>
+              <ShareIcon /> Share link
+            </button>
+          )}
+          <Link to={`/d/${token}`} className="link-btn">See what they'll see</Link>
+        </div>
+        {previews.active && (
+          <p className="hint" role="status" style={{ margin: 0 }}>
+            Making thumbnails for the gallery: {previews.done} of {previews.total}. Stay on this page for a moment so they finish.
+          </p>
+        )}
         {error && <p className="error" role="alert">{error}</p>}
 
         <div className="rows">
