@@ -167,7 +167,7 @@ public sealed class DynamoOptions
 
 public sealed class LimitOptions
 {
-    public int MaxFiles { get; set; } = 100;
+    public int MaxFiles { get; set; } = 1000;
     public long MaxFileBytes { get; set; } = 20L * 1024 * 1024 * 1024;
     public long MaxTotalBytes { get; set; } = 50L * 1024 * 1024 * 1024;
     /// <summary>Zips stream through this server, so cap how many run at once (home uplink).</summary>

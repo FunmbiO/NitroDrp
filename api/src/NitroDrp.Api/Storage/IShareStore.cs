@@ -7,6 +7,12 @@ public interface IShareStore
 {
     Task CreateAsync(Share share, CancellationToken ct);
     Task<Share?> GetAsync(string token, CancellationToken ct);
+
+    /// <summary>
+    /// The share's own details plus just one of its files (Files holds that file, or nothing if it doesn't exist).
+    /// For the per-part and per-file calls of an upload, which would otherwise read every file of the link each time.
+    /// </summary>
+    Task<Share?> GetWithFileAsync(string token, string fileId, CancellationToken ct);
     Task UpdateFileAsync(string token, ShareFile file, CancellationToken ct);
     Task ActivateAsync(string token, CancellationToken ct);
 

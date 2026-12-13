@@ -50,36 +50,51 @@ public sealed class DynamoShareStore(IAmazonDynamoDB db, DynamoOptions options) 
 
     public async Task<Share?> GetAsync(string token, CancellationToken ct)
     {
-        var resp = await db.QueryAsync(new QueryRequest
+        // A link with many files can be more than one page (1 MB) of results: read them all.
+        var items = new List<Dictionary<string, AttributeValue>>();
+        Dictionary<string, AttributeValue>? start = null;
+        do
         {
-            TableName = _table,
-            KeyConditionExpression = "pk = :pk",
-            ExpressionAttributeValues = new() { [":pk"] = S(token) },
-            ConsistentRead = true,
-        }, ct);
+            var resp = await db.QueryAsync(new QueryRequest
+            {
+                TableName = _table,
+                KeyConditionExpression = "pk = :pk",
+                ExpressionAttributeValues = new() { [":pk"] = S(token) },
+                ConsistentRead = true,
+                ExclusiveStartKey = start,
+            }, ct);
+            items.AddRange(resp.Items);
+            start = resp.LastEvaluatedKey is { Count: > 0 } next ? next : null;
+        } while (start is not null);
 
-        var meta = resp.Items.FirstOrDefault(i => i["sk"].S == Meta);
-        if (meta is null) return null;
-
-        return new Share
-        {
-            Token = token,
-            SenderName = meta["senderName"].S,
-            Status = Enum.Parse<ShareStatus>(meta["status"].S),
-            CreatedAt = DateTimeOffset.FromUnixTimeSeconds(Num(meta, "createdAt")),
-            ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(Num(meta, "expiresAt")),
-            PasswordHash = meta.TryGetValue("passwordHash", out var ph) ? ph.S : null,
-            DownloadLimit = (int)Num(meta, "downloadLimit"),
-            DownloadCount = (int)Num(meta, "downloadCount"),
-            EmailsSent = meta.ContainsKey("emailsSent") ? (int)Num(meta, "emailsSent") : 0, // absent on links made before this existed
-            OwnerKeyHash = meta["ownerKeyHash"].S,
-            Files = resp.Items
-                .Where(i => i["sk"].S.StartsWith(FilePrefix, StringComparison.Ordinal))
-                .Select(FromFileItem)
-                .OrderBy(f => f.Order)
-                .ToList(),
-        };
+        var meta = items.FirstOrDefault(i => i["sk"].S == Meta);
+        return meta is null ? null : FromMeta(token, meta, items.Where(i => i["sk"].S.StartsWith(FilePrefix, StringComparison.Ordinal)));
     }
+
+    public async Task<Share?> GetWithFileAsync(string token, string fileId, CancellationToken ct)
+    {
+        var metaTask = db.GetItemAsync(new GetItemRequest { TableName = _table, Key = Key(token, Meta), ConsistentRead = true }, ct);
+        var fileTask = db.GetItemAsync(new GetItemRequest { TableName = _table, Key = Key(token, FilePrefix + fileId), ConsistentRead = true }, ct);
+        var meta = (await metaTask).Item;
+        var file = (await fileTask).Item;
+        if (meta is not { Count: > 0 }) return null;
+        return FromMeta(token, meta, file is { Count: > 0 } ? [file] : []);
+    }
+
+    private static Share FromMeta(string token, Dictionary<string, AttributeValue> meta, IEnumerable<Dictionary<string, AttributeValue>> files) => new()
+    {
+        Token = token,
+        SenderName = meta["senderName"].S,
+        Status = Enum.Parse<ShareStatus>(meta["status"].S),
+        CreatedAt = DateTimeOffset.FromUnixTimeSeconds(Num(meta, "createdAt")),
+        ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(Num(meta, "expiresAt")),
+        PasswordHash = meta.TryGetValue("passwordHash", out var ph) ? ph.S : null,
+        DownloadLimit = (int)Num(meta, "downloadLimit"),
+        DownloadCount = (int)Num(meta, "downloadCount"),
+        EmailsSent = meta.ContainsKey("emailsSent") ? (int)Num(meta, "emailsSent") : 0, // absent on links made before this existed
+        OwnerKeyHash = meta["ownerKeyHash"].S,
+        Files = files.Select(FromFileItem).OrderBy(f => f.Order).ToList(),
+    };
 
     public Task UpdateFileAsync(string token, ShareFile f, CancellationToken ct)
     {
@@ -88,6 +103,7 @@ public sealed class DynamoShareStore(IAmazonDynamoDB db, DynamoOptions options) 
         var values = new Dictionary<string, AttributeValue> { [":st"] = S(f.Status.ToString()) };
         if (f.UploadId is null) remove.Add("uploadId");
         else { set.Add("uploadId = :uid"); values[":uid"] = S(f.UploadId); }
+        if (f.HasPreview) { set.Add("preview = :pv"); values[":pv"] = new AttributeValue { BOOL = true }; }
 
         var expr = "SET " + string.Join(", ", set) + (remove.Count > 0 ? " REMOVE " + string.Join(", ", remove) : "");
         return db.UpdateItemAsync(new UpdateItemRequest
@@ -163,16 +179,24 @@ public sealed class DynamoShareStore(IAmazonDynamoDB db, DynamoOptions options) 
 
     public async Task DeleteAsync(string token, CancellationToken ct)
     {
-        var resp = await db.QueryAsync(new QueryRequest
+        var keys = new List<string>();
+        Dictionary<string, AttributeValue>? start = null;
+        do
         {
-            TableName = _table,
-            KeyConditionExpression = "pk = :pk",
-            ProjectionExpression = "pk, sk",
-            ExpressionAttributeValues = new() { [":pk"] = S(token) },
-            ConsistentRead = true,
-        }, ct);
+            var resp = await db.QueryAsync(new QueryRequest
+            {
+                TableName = _table,
+                KeyConditionExpression = "pk = :pk",
+                ProjectionExpression = "pk, sk",
+                ExpressionAttributeValues = new() { [":pk"] = S(token) },
+                ConsistentRead = true,
+                ExclusiveStartKey = start,
+            }, ct);
+            keys.AddRange(resp.Items.Select(i => i["sk"].S));
+            start = resp.LastEvaluatedKey is { Count: > 0 } next ? next : null;
+        } while (start is not null);
 
-        var deletes = resp.Items.Select(i => new WriteRequest(new DeleteRequest(Key(token, i["sk"].S)))).ToList();
+        var deletes = keys.Select(sk => new WriteRequest(new DeleteRequest(Key(token, sk)))).ToList();
         foreach (var chunk in deletes.Chunk(25)) await BatchWriteAsync(chunk.ToList(), ct);
     }
 
@@ -308,6 +332,7 @@ public sealed class DynamoShareStore(IAmazonDynamoDB db, DynamoOptions options) 
             ["ttl"] = N((s.ExpiresAt + TtlGrace).ToUnixTimeSeconds()),
         };
         if (f.UploadId is not null) item["uploadId"] = S(f.UploadId);
+        if (f.HasPreview) item["preview"] = new AttributeValue { BOOL = true };
         return item;
     }
 
@@ -321,6 +346,7 @@ public sealed class DynamoShareStore(IAmazonDynamoDB db, DynamoOptions options) 
         StorageKey = i["storageKey"].S,
         Status = Enum.Parse<FileStatus>(i["status"].S),
         UploadId = i.TryGetValue("uploadId", out var u) ? u.S : null,
+        HasPreview = i.TryGetValue("preview", out var pv) && pv.BOOL == true,
     };
 
     private static Dictionary<string, AttributeValue> Key(string token, string sk) =>

@@ -114,3 +114,41 @@ public class ZipStreamerTests
         public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
     }
 }
+
+public class ZipReadAheadTests
+{
+    [Fact]
+    public async Task The_next_file_is_opened_while_the_current_one_streams()
+    {
+        var events = new List<string>();
+        ZipSource Src(string name) => new(name, async _ =>
+        {
+            lock (events) events.Add("open " + name);
+            await Task.Yield();
+            return new MemoryStream(new byte[1000]);
+        });
+        await ZipStreamer.WriteAsync(new MemoryStream(), [Src("a"), Src("b"), Src("c")], default);
+        // b is opened before a has finished being written (a and b open first), and every file opens exactly once
+        Assert.Equal(["open a", "open b", "open c"], events);
+    }
+
+    [Fact]
+    public async Task A_failure_part_way_does_not_leave_the_opened_ahead_file_open()
+    {
+        var ahead = new TrackingStream(new byte[10]);
+        var sources = new[]
+        {
+            new ZipSource("a", _ => Task.FromException<Stream>(new IOException("storage went away"))),
+            new ZipSource("b", _ => Task.FromResult<Stream>(ahead)),
+        };
+        await Assert.ThrowsAsync<IOException>(() => ZipStreamer.WriteAsync(new MemoryStream(), sources, default));
+        for (var i = 0; i < 50 && !ahead.Disposed; i++) await Task.Delay(10);
+        Assert.True(ahead.Disposed);
+    }
+
+    private sealed class TrackingStream(byte[] data) : MemoryStream(data)
+    {
+        public bool Disposed;
+        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+    }
+}

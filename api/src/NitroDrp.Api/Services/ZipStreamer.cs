@@ -16,12 +16,26 @@ public static class ZipStreamer
         var tolerant = new SyncTolerantStream(output);
         await using (var zip = await ZipArchive.CreateAsync(tolerant, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct))
         {
-            foreach (var source in sources)
+            // Opening a file in storage costs a round trip before its first byte. The next file is opened while the
+            // current one streams, so a zip of hundreds of photos doesn't pause between every one of them.
+            var list = sources.ToList();
+            Task<Stream>? next = list.Count > 0 ? list[0].Open(ct) : null;
+            try
             {
-                var entry = zip.CreateEntry(source.Name, CompressionLevel.NoCompression);
-                await using (var dest = await entry.OpenAsync(ct))
-                await using (var src = await source.Open(ct))
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var current = next!;
+                    next = i + 1 < list.Count ? list[i + 1].Open(ct) : null;
+                    var entry = zip.CreateEntry(list[i].Name, CompressionLevel.NoCompression);
+                    await using var dest = await entry.OpenAsync(ct);
+                    await using var src = await current;
                     await src.CopyToAsync(dest, 256 * 1024, ct);
+                }
+            }
+            finally
+            {
+                // A failure part way through must not leave the opened-ahead file's connection hanging.
+                if (next is not null) _ = next.ContinueWith(t => t.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
             }
         }
         await tolerant.FlushAsync(ct); // central directory
