@@ -31,6 +31,16 @@ The demo site is installable the same way.
   time). To force it, close the app fully and reopen it.
 - **Remove it:** press and hold the icon, then remove it like any app.
 
+## Receiving photos and videos
+
+Tap a photo or video to see it full screen; swipe to move along. **Save to Photos** puts the original in your photo
+library: tap it, wait for the download (the bar at the bottom shows progress), tap **Save to Photos** again, then
+pick **Save Image** or **Save Video** in the sheet. To save several, tap **Select**, choose them, and use the bar at
+the bottom (up to 20 at a time). Two taps are needed because phones only open the share sheet straight from a tap.
+
+Other files download through Safari on an iPhone (tap the download arrow in the address bar to find them) and in
+the page with progress on Android. More in [Transfers](TRANSFERS.md).
+
 ## Opening a link someone sent you
 
 **Open a link** in the menu (and in the app icon's long-press menu on Android) takes a pasted link straight to its

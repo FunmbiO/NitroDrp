@@ -113,6 +113,11 @@ To turn it on, when you're ready:
 3. Put `CLOUDFRONT_DOMAIN`, `CLOUDFRONT_KEY_PAIR_ID` and `CLOUDFRONT_DISTRIBUTION_ID` (from `terraform output`) in
    `.env`, and restart.
 
+4. Terraform also creates a CORS policy so your site's pages can **read** files from the CDN (signed URLs still
+   decide who gets which file). That's what gives downloads in-page progress, resuming, and Save to Photos on
+   phones. If you deployed before this existed, run `terraform apply` once more to add it. Until then everything
+   still works: downloads are just handed to the browser.
+
 If you applied an earlier version that already created some CloudFront pieces, `moved` blocks adopt them instead
 of recreating them; with the switch off, Terraform plans to remove those four free pieces (key, key group, access
 control, cache policy), which is expected.

@@ -18,6 +18,7 @@ before anything is sent.
 | **Your name, your email, message** | Name: 60 characters, one line. Reply-to: a plain address, 254 characters. Message: 1,000 characters; line breaks kept, other control and direction characters removed. In the email everything is HTML-encoded, and the subject is a single line. | page + server |
 | **Device name** (passkey) | 40 characters, one line. | page + server |
 | **Push subscription** (device) | Its address must be https, no port or credentials, on the exact push services of Apple, Google, Mozilla or Microsoft (or a subdomain), else refused. Its keys must decode to a 65-byte P-256 point and a 16-byte secret. Name: 40 characters, one line. At most 10 devices. Owner only. | server |
+| **Previews** (thumbnails) | Uploaded by the link's owner only, as JPEG through presigned URLs; then checked in storage (thumbnail at most 512 KB, view at most 4 MB) or deleted. Only photos and videos get them. Stored in the link's folder, so they expire and are deleted with it. Hidden until a password-protected link is unlocked. | server |
 | **Pasted link** | Only a link's code is extracted; the app then goes to its own `/d/<code>` page. It never navigates to a pasted address. | page |
 | **Link code, file id, passkey id** (in the address) | Must be shaped like ours (letters and digits, 8 to 32 characters, and so on). Anything else gets "not found" before the database is touched. | server |
 | **Request bodies** | At most 1 MB, strict JSON (a number must be a number, not `"7"`), nesting limited. Malformed input is a clean `400`, or `413` when too large, never a `500`. | server |
@@ -52,6 +53,19 @@ does. So every request is judged by the server, whatever the page showed:
 | **Log injection / leaking personal data** | Logs never contain typed text or addresses, only counts and error types. |
 | **SSRF / open redirect** | The server fetches only its own signed storage URLs and the push services a registered device names, and those must be one of a fixed list of real push-service hosts over https (`169.254.169.254`, `localhost`, other sites and look-alike hosts are refused, with tests). The app never redirects to a typed address. |
 | **ReDoS** | The patterns that read pasted text are linear, and tested against 100,000-character input. |
+
+## Showing files in the page
+
+- **What's shown is never the original's own type.** Thumbnails are JPEGs the sender's browser made. Videos play
+  inline only when the name is a playable format *and* storage holds them as `video/*`, so a file that claims to
+  be a web page can't be shown as one; everything else always downloads as an attachment.
+- **From the storage domain, not this site.** Previews and videos load from S3 or CloudFront, never from the app's
+  own origin, so nothing in a file can run as the app.
+- **Preview URLs can't reach originals.** On CloudFront they share one wildcard signature scoped to the link's
+  `p/` folder; the signer refuses any other key.
+- **Watching doesn't bypass a download limit.** Links with a limit don't stream video in the page.
+- **Pages may read files, only from this site.** The CDN's CORS policy allows `GET` from your own origins; access
+  to any file still needs its signed URL. Download URLs never outlive the link (capped at its expiry).
 
 ## How this is checked
 

@@ -46,7 +46,8 @@ The demo runs its whole backend inside your browser, so nothing you pick is uplo
 ## Features
 
 - **Multi-GB uploads that survive bad connections.** The browser sends 16 MiB parts straight to S3 (the server only
-  signs URLs), retries each part, and **resumes after a reload**.
+  signs URLs), several files side by side, retries each part, and **resumes after a reload**. A batch of 200 photos
+  went up 6x faster than before ([measurements](docs/TRANSFERS.md#measurements)).
 - **Links that expire on their own.** The API refuses expired links at once; DynamoDB TTL and S3 lifecycle rules
   delete the data. No cleanup job.
 - **Optional password and download limit**, with the limit enforced by one conditional write, so concurrent
@@ -60,6 +61,12 @@ The demo runs its whole backend inside your browser, so nothing you pick is uplo
 - **A little ceremony when mail goes out.** An F1 car on NOS launches off the grid, leaves a trail of smoke, and "EMAIL
   SENT" appears, before the link page ([details](docs/DEVELOPMENT.md#the-email-sent-animation)). Skippable, and a still
   picture under "reduce motion".
+- **A gallery for photos and videos.** Thumbnails made in the sender's browser (no server image processing), a
+  full-screen viewer with swipe and arrow keys, videos that play straight from storage, and **Save to Photos** on
+  phones through the share sheet ([how it works](docs/TRANSFERS.md)).
+- **Downloads you can watch.** Real progress, speed and time left; resumes after a dropped connection; files over
+  1 GB go straight to disk in Chrome/Edge, and "Save to a folder" saves a whole link at once. When a browser takes a
+  download over, the page says so instead of guessing.
 - **Notifications.** A bell in the app, a message on your phone when a link is downloaded, runs out or is about to expire,
   and an optional daily email. Messages never name your files or recipients ([guide](docs/NOTIFICATIONS.md)).
 - **Installs on a phone** as a home-screen app (a PWA): full screen, its own icon, opens offline.
@@ -98,6 +105,7 @@ The demo runs its whole backend inside your browser, so nothing you pick is uplo
 | [Passkeys](docs/AUTH.md) | Signing in with Face ID or a fingerprint, one app across devices, removing a device |
 | [Phone app](docs/PHONE.md) | Installing NitroDrp on a phone's home screen and what to expect |
 | [Notifications](docs/NOTIFICATIONS.md) | The bell, phone notifications and the daily summary: step-by-step setup, troubleshooting, privacy |
+| [Transfers](docs/TRANSFERS.md) | The life of a file, downloads browser by browser, Save to Photos, measurements |
 | [Email](docs/EMAIL.md) | Emailing links with Amazon SES: setup, DKIM records, leaving the sandbox, limits |
 | [The demo](docs/DEMO.md) | The in-browser demo, deploying it on Vercel, embedding it |
 

@@ -27,9 +27,16 @@ flowchart LR
 
 ## Design decisions
 
-- **File bytes don't touch the server.** The API only signs URLs. Uploads are S3 multipart (16 MiB parts, 4 in
-  flight, per-part retry with backoff and a fresh URL), so multi-GB files survive flaky connections and the
-  server's own bandwidth isn't the bottleneck.
+- **File bytes don't touch the server.** The API only signs URLs. Uploads are S3 multipart (16 MiB parts, several
+  files side by side under one shared limit of 6 parts in flight, per-part retry with backoff and a fresh URL), so
+  multi-GB files survive flaky connections and the server's own bandwidth isn't the bottleneck. Per-part and
+  per-file calls read only that file's record, not the whole link, so a 1,000-file link costs the same per call.
+- **Previews are made by the sender's browser.** A worker draws a 480 px and a 2048 px JPEG of each photo and video
+  frame and uploads them beside the file (owner key required, size-checked). No image library or CPU on the server.
+  The recipient's preview URLs are signed once per link folder with a CloudFront wildcard policy (one RSA signature,
+  not one per file) and stay the same for about an hour, so browsers and the CDN cache them.
+- **Downloads pick the best path per browser** (in the page with progress, to disk, or the browser's own download),
+  all reported in one activity panel. Details and the honest limits: [Transfers](TRANSFERS.md).
 - **Uploads resume after a reload.** The browser remembers the unfinished share; re-picking the same files
   (matched on name, size and modified time) turns the button into "Resume upload". The API asks S3 which parts it
   holds (`ListParts`, so S3 is the source of truth) and only the missing parts are sent. S3 aborts abandoned
@@ -48,7 +55,9 @@ flowchart LR
   checked, and the download counted, by the POST that issued it), and the API zips on the fly: store-only, ZIP64,
   flat memory however large the files are (verified with a 4.8 GB archive). Unlike single files, zip bytes pass
   through the server, read via CloudFront when it's on, and at most 2 zips run at once
-  (`Limits:MaxConcurrentZips`). Per-file buttons download directly from storage or the CDN.
+  (`Limits:MaxConcurrentZips`). The size is computed up front (exact `Content-Length`, so browsers show progress),
+  and each next file is opened while the current one streams, which halves the time for many small files when
+  storage is a few milliseconds away. Per-file buttons download directly from storage or the CDN.
 - **Deleting a link is immediate at the edge too.** After removing the S3 objects the API sends one CloudFront
   invalidation for the share's folder (`/d7/<token>/*`). It's best effort: if it fails the delete still succeeds,
   and cached copies lapse within the short cache TTL anyway.
@@ -87,6 +96,7 @@ flowchart LR
 | GET | `/api/shares/{token}/upload` | `X-Owner-Key` | Per-file completion and the parts S3 already holds, for resuming |
 | POST | `/api/shares/{token}/files/{id}/presign` | `X-Owner-Key` | Presigned PUT URLs for part numbers |
 | POST | `/api/shares/{token}/files/{id}/complete` | `X-Owner-Key` | Complete a file's multipart upload |
+| POST | `/api/shares/{token}/files/{id}/preview`, `/preview/complete` | `X-Owner-Key` | Presigned PUTs for a file's two JPEG previews, then size-check and show them |
 | POST | `/api/shares/{token}/finalize` | `X-Owner-Key` | Verify sizes in S3 and make the link live |
 | DELETE | `/api/shares/{token}` | `X-Owner-Key` | Delete files and metadata now |
 | GET | `/api/shares/{token}` | none | Public metadata |
